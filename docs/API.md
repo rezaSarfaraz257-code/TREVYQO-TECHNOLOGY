@@ -1,0 +1,78 @@
+# Marketplace API — v1
+
+Base path: `/api/v1/`
+
+All responses are JSON. List endpoints use page-number pagination with 12 records per page.
+
+## Public endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `health/` | Application and database health |
+| GET | `categories/` | Active marketplace categories |
+| GET | `listings/` | Published offers from approved sellers |
+| GET | `listings/{id}/` | A published listing |
+
+### Catalog query parameters
+
+- `search`: searches listing title, summary, and description.
+- `category`: filters by category ID.
+- `page`: selects the page number.
+- `ordering`: supported values are `created_at`, `price_minor_units`, and their descending forms.
+
+Public catalog responses never include drafts, pending-review listings, rejected listings, archived listings, suspended sellers' listings, or listings in inactive categories.
+
+## Identity endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `auth/register/` | Create account and an unapproved seller profile |
+| POST | `auth/token/` | Obtain access and refresh JWTs using email and password |
+| POST | `auth/token/refresh/` | Rotate a refresh token |
+| GET | `auth/me/` | Retrieve the authenticated account |
+| GET/PATCH | `seller/profile/` | Read or update the current seller profile |
+
+Registration requires a valid email, a password of at least 12 characters that passes Django password validation, and a display name. Registration does not automatically approve a seller.
+
+Send access tokens in the `Authorization: Bearer <access>` header. Access tokens expire after 10 minutes. Refresh tokens expire after one day and are rotated; the previous refresh token is blacklisted after rotation. Keep tokens out of URLs and logs.
+
+## Seller listing endpoints
+
+All seller listing operations require authentication and enforce ownership on the server.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `listings/` | Create a draft listing |
+| PATCH/PUT | `listings/{id}/` | Edit a draft or rejected listing |
+| POST | `listings/{id}/submit/` | Submit a draft for moderation |
+| POST | `listings/{id}/archive/` | Archive the seller's own listing |
+| DELETE | `listings/{id}/` | Delete only a draft or rejected listing |
+
+The client cannot set the seller, moderation status, moderation note, or publication timestamp. New listings always start in `draft`. Only an approved seller can submit a draft. An administrator must approve the listing before it appears in the public catalog.
+
+## Listing payload
+
+```json
+{
+  "title": "Professional interface kit",
+  "summary": "A concise summary of the offer.",
+  "description": "Full listing description.",
+  "kind": "digital_product",
+  "price_minor_units": 2500,
+  "currency": "USD",
+  "category": 1
+}
+```
+
+`kind` accepts `digital_product` or `professional_service`. Price is a positive integer in the currency's minor unit; floating-point amounts are not accepted. The currency code must be three uppercase letters.
+
+## Moderation
+
+Seller approval and listing publication are separate decisions:
+
+1. An administrator approves the seller profile in Django Admin.
+2. The approved seller submits a draft.
+3. An administrator reviews and approves or rejects the pending listing.
+4. Only published listings from approved sellers and active categories are publicly visible.
+
+This API does not process payments, hold funds, issue tokens, or interact with a blockchain.
