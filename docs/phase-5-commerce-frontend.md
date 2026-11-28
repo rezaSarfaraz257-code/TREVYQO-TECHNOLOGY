@@ -36,11 +36,11 @@ The backend continues to enforce seller ownership, seller approval, listing stat
 - `POST /api/v1/auth/token/refresh/`
 - `GET /api/v1/auth/me/`
 - `GET /api/v1/categories/`
-- `GET|POST /api/v1/listings/`
+- `GET|POST /api/v1/listings/` (seller studio uses `?mine=true` to scope drafts and offers to the authenticated seller)
 - `GET /api/v1/listings/{id}/`
 - `POST /api/v1/listings/{id}/submit/`
 - `GET|POST /api/v1/listings/{id}/assets/`
-- `GET|POST /api/v1/orders/`
+- `GET|POST /api/v1/orders/` (buyer history uses `?role=buyer`; the API also supports `role=seller` and `role=all`)
 - `POST /api/v1/orders/{uuid}/payments/`
 - `GET /api/v1/orders/{uuid}/assets/`
 - `GET /api/v1/orders/{uuid}/assets/{asset_uuid}/download/`
