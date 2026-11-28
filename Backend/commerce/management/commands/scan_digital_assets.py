@@ -83,7 +83,7 @@ class Command(BaseCommand):
                             final_status = DigitalAsset.ScanStatus.REJECTED
                         else:
                             errors += 1
-            except (OSError, subprocess.TimeoutExpired, ValueError, Exception) as exc:
+            except Exception as exc:
                 errors += 1
                 self.stderr.write(
                     f"Asset {asset_id}: storage/scanner error ({type(exc).__name__}); asset remains quarantined."
