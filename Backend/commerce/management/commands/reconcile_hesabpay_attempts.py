@@ -86,6 +86,28 @@ class Command(BaseCommand):
 
             received_id = details.get("hesab_transaction_id")
             received_account = details.get("to_account_number")
+            provider_status = details.get("status")
+            configured_success_status = getattr(
+                settings, "HESABPAY_SUCCESS_TRANSACTION_STATUS", ""
+            )
+            # HesabPay explicitly distinguishes a found transaction from its
+            # payment status. Never infer success from lookup success or from
+            # an illustrative provider status value: require an operator-
+            # configured, exact status mapping and reject bool/float coercion.
+            status_matches = (
+                isinstance(configured_success_status, str)
+                and configured_success_status.isdecimal()
+                and not isinstance(provider_status, bool)
+                and (
+                    (isinstance(provider_status, int)
+                     and str(provider_status) == configured_success_status)
+                    or (
+                        isinstance(provider_status, str)
+                        and provider_status.isdecimal()
+                        and provider_status == configured_success_status
+                    )
+                )
+            )
             received_minor = self.amount_to_minor_units(details.get("amount"))
             account_matches = bool(
                 merchant_account
@@ -97,16 +119,18 @@ class Command(BaseCommand):
                 if received_minor is not None
                 else False
             )
+            transaction_matches = received_id == transaction_id
             item.update({
                 "provider_lookup": "found",
-                "provider_status": details.get("status"),
+                "provider_status": provider_status,
+                "provider_status_verified": status_matches,
                 "receiver_account_verified": account_matches,
                 "received_amount_minor_units": received_minor,
                 "matches_order_amount_snapshot": amount_matches,
-                "transaction_id_matches": received_id == transaction_id,
+                "transaction_id_matches": transaction_matches,
                 "decision": (
                     "candidate_for_manual_confirmation"
-                    if account_matches and amount_matches and received_id == transaction_id
+                    if status_matches and account_matches and amount_matches and transaction_matches
                     else "manual_review_required"
                 ),
             })
