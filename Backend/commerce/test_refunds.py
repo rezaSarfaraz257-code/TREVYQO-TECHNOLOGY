@@ -10,6 +10,7 @@ from rest_framework.test import APIClient
 from api.models import Category, Listing, SellerProfile
 from commerce.ledger_services import post_hesabpay_order_payment
 from commerce.models import (
+    LedgerAccount,
     LedgerEntry,
     LedgerJournal,
     Order,
@@ -124,19 +125,60 @@ class RefundWorkflowTests(TestCase):
         self.assertEqual(RefundRequest.objects.count(), 0)
 
     def test_refund_request_rejects_corrupted_existing_ledger_entries(self):
-        self.client.force_authenticate(user=self.buyer)
-        entry = LedgerEntry.objects.filter(
-            journal=self.journal, side=LedgerEntry.Side.DEBIT
-        ).get()
-        # Simulate out-of-band database corruption: normal model writes correctly
-        # reject edits to posted entries, so QuerySet.update is intentional here.
-        LedgerEntry.objects.filter(pk=entry.pk).update(side=LedgerEntry.Side.CREDIT)
+        corrupt_order = Order.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=self.listing,
+            item_title=self.listing.title,
+            item_kind=self.listing.kind,
+            unit_price_minor_units=2500,
+            quantity=1,
+            currency="AFN",
+            idempotency_key="refund-corrupt-order-001",
+            status=Order.Status.PAID,
+        )
+        corrupt_attempt = PaymentAttempt.objects.create(
+            order=corrupt_order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key="refund-corrupt-payment-001",
+            amount_minor_units=2500,
+            currency="AFN",
+            provider_transaction_id="refund-corrupt-provider-txn-001",
+        )
+        clearing = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            currency="AFN",
+        )
+        corrupt_journal = LedgerJournal.objects.create(
+            order=corrupt_order,
+            payment_attempt=corrupt_attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=corrupt_attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=0,
+            seller_net_minor_units=2500,
+            currency="AFN",
+            description="Intentionally incomplete journal fixture",
+        )
+        LedgerEntry.objects.create(
+            journal=corrupt_journal,
+            account=clearing,
+            side=LedgerEntry.Side.DEBIT,
+            amount_minor_units=2500,
+        )
 
-        response = self.request_refund(key="refund-corrupt-ledger-001")
+        self.client.force_authenticate(user=self.buyer)
+        response = self.client.post(
+            f"/api/v1/orders/{corrupt_order.id}/refunds/",
+            {"reason": "Ledger verification must fail closed."},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="refund-corrupt-ledger-001",
+        )
 
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(RefundRequest.objects.count(), 0)
-        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(RefundRequest.objects.filter(order=corrupt_order).count(), 0)
+        self.assertEqual(LedgerJournal.objects.filter(order=corrupt_order).count(), 1)
 
     def test_different_idempotency_key_cannot_create_second_refund(self):
         self.client.force_authenticate(user=self.buyer)
