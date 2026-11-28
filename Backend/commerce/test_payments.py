@@ -142,6 +142,53 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(create_session.call_count, 1)
         self.assertEqual(PaymentAttempt.objects.count(), 1)
 
+    def test_fast_verified_webhook_is_not_downgraded_by_late_checkout_response(self):
+        def create_session_then_deliver_webhook(attempt, order):
+            session = self.session()
+            callback = {
+                "success": True,
+                "status_code": 10,
+                "transaction_id": "txn-webhook-before-checkout-response",
+                "user_id": str(attempt.id),
+                "session_id": session.session_id,
+                "amount": "25.00",
+                "signature": "verified-signature",
+                "timestamp": "1764350000",
+            }
+            webhook_response = self.client.post(
+                "/api/v1/webhooks/hesabpay/", callback, format="json"
+            )
+            self.assertEqual(webhook_response.status_code, 200)
+            return session
+
+        with (
+            patch(
+                "commerce.payment_services.create_payment_session",
+                side_effect=create_session_then_deliver_webhook,
+            ),
+            patch("commerce.payment_services.verify_webhook_signature", return_value=True),
+            self.settings(HESABPAY_API_KEY="sandbox-key", HESABPAY_ENVIRONMENT="sandbox"),
+        ):
+            response = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="fast-webhook-race-01",
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.order.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(order=self.order)
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(
+            attempt.provider_transaction_id,
+            "txn-webhook-before-checkout-response",
+        )
+        self.assertEqual(attempt.provider_session_id, self.session().session_id)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(PaymentEvent.objects.filter(attempt=attempt).count(), 1)
+
     def test_checkout_requires_merchant_credentials(self):
         with self.settings(HESABPAY_API_KEY=""):
             response = self.client.post(
