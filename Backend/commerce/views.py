@@ -1,6 +1,7 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -147,7 +148,7 @@ class CancelOrderView(APIView):
                 if (
                     active_attempt.status == PaymentAttempt.Status.PENDING
                     and active_attempt.expires_at
-                    and active_attempt.expires_at <= order.updated_at
+                    and active_attempt.expires_at <= timezone.now()
                 ):
                     active_attempt.status = PaymentAttempt.Status.EXPIRED
                     active_attempt.save(update_fields=["status", "updated_at"])
