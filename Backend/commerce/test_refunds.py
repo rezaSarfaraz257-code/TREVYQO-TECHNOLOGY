@@ -1,8 +1,9 @@
+from unittest import skipUnless
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, override_settings
-from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
