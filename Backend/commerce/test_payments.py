@@ -393,3 +393,20 @@ class HesabPayPaymentTests(TestCase):
         self.client.force_authenticate(user=self.seller_user)
         denied = self.client.get(f"/api/v1/orders/{self.order.id}/payments/")
         self.assertEqual(denied.status_code, 404)
+
+
+    def test_order_cannot_be_cancelled_during_active_checkout_but_can_after_expiry(self):
+        attempt = self.create_attempt()
+        blocked = self.client.post(f"/api/v1/orders/{self.order.id}/cancel/")
+        self.assertEqual(blocked.status_code, 409)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+
+        attempt.expires_at = timezone.now() - timedelta(seconds=1)
+        attempt.save(update_fields=["expires_at"])
+        cancelled = self.client.post(f"/api/v1/orders/{self.order.id}/cancel/")
+        self.assertEqual(cancelled.status_code, 200)
+        attempt.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.EXPIRED)
+        self.assertEqual(self.order.status, Order.Status.CANCELLED)
