@@ -14,6 +14,24 @@ def env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def validate_production_security_settings(
+    *,
+    debug: bool,
+    allowed_hosts: list[str],
+    ssl_redirect: bool,
+    hsts_seconds: int,
+) -> None:
+    """Fail closed when production is configured without baseline transport controls."""
+    if debug:
+        return
+    if not allowed_hosts or "*" in allowed_hosts:
+        raise RuntimeError("Production DJANGO_ALLOWED_HOSTS must contain explicit hostnames; wildcard/empty is unsafe.")
+    if not ssl_redirect:
+        raise RuntimeError("Production SECURE_SSL_REDIRECT must remain enabled.")
+    if hsts_seconds <= 0:
+        raise RuntimeError("Production SECURE_HSTS_SECONDS must be greater than zero.")
+
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-development-only-change-before-deploying")
 DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = [
@@ -187,3 +205,9 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = env_bool("SECURE_HSTS_PRELOAD", False)
+    validate_production_security_settings(
+        debug=DEBUG,
+        allowed_hosts=ALLOWED_HOSTS,
+        ssl_redirect=SECURE_SSL_REDIRECT,
+        hsts_seconds=SECURE_HSTS_SECONDS,
+    )
