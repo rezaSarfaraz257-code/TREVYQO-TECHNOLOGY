@@ -44,8 +44,35 @@ def _api_key():
     return key
 
 
+def _validated_api_base_url():
+    value = getattr(settings, "HESABPAY_API_URL", "")
+    if not isinstance(value, str) or not value or len(value) > 512:
+        raise HesabPayConfigurationError("HesabPay API endpoint is invalid.")
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayConfigurationError("HesabPay API endpoint is invalid.") from exc
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not host
+        or not (host == "hesab.com" or host.endswith(".hesab.com"))
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise HesabPayConfigurationError(
+            "HesabPay API endpoint must be an HTTPS HesabPay host."
+        )
+    return f"https://{parsed.netloc}"
+
+
 def _request(method, path, payload=None):
-    base_url = settings.HESABPAY_API_URL.rstrip("/")
+    base_url = _validated_api_base_url()
     headers = {
         "Authorization": f"API-KEY {_api_key()}",
         "Accept": "application/json",
