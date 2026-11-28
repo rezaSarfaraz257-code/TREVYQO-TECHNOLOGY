@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import Order, PaymentAttempt, PaymentEvent
+from .ledger_services import post_hesabpay_order_payment
 from .providers.hesabpay import (
     HesabPayConfigurationError,
     HesabPayError,
@@ -318,6 +319,8 @@ def process_hesabpay_webhook(payload):
                         "failure_code", "updated_at"
                     ]
                 )
+                if result == PaymentEvent.ProcessingResult.ACCEPTED:
+                    post_hesabpay_order_payment(order, attempt)
             else:
                 failure_stage = str(payload.get("failure_stage") or "")[:64]
                 if order.status == Order.Status.PAID or attempt.status == PaymentAttempt.Status.SUCCEEDED:
