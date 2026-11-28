@@ -5,6 +5,7 @@ from commerce.providers.hesabpay import (
     HesabPayProtocolError,
     _validated_api_base_url,
     _validated_checkout_url,
+    _validated_return_url,
 )
 
 
@@ -17,6 +18,9 @@ class HesabPayCheckoutUrlValidationTests(SimpleTestCase):
         for url in (
             "http://checkout.hesab.com/session/token",
             "https://hesab.com.attacker.example/session/token",
+            "https://evil.hesab.com/session/token",
+            "https://payments.hesab.com/session/token",
+            "https://hesab.com/session/token",
             "https://checkout.hesab.com:8443/session/token",
             "https://user:pass@checkout.hesab.com/session/token",
             "https://checkout.hesab.com/session/token#untrusted-fragment",
@@ -61,3 +65,39 @@ class HesabPayApiOriginValidationTests(SimpleTestCase):
         with override_settings(HESABPAY_API_URL="https://[::1"):
             with self.assertRaises(HesabPayConfigurationError):
                 _validated_api_base_url()
+
+
+
+class HesabPayReturnUrlValidationTests(SimpleTestCase):
+    def test_malformed_return_authority_fails_closed(self):
+        with override_settings(HESABPAY_ENVIRONMENT="sandbox"):
+            with self.assertRaises(HesabPayConfigurationError):
+                _validated_return_url("https://[::1")
+
+    def test_rejects_non_default_ports_and_fragments(self):
+        with override_settings(HESABPAY_ENVIRONMENT="sandbox"):
+            for url in (
+                "https://merchant.example:8443/return",
+                "http://merchant.example:8080/return",
+                "https://merchant.example/return#fragment",
+            ):
+                with self.subTest(url=url):
+                    with self.assertRaises(HesabPayConfigurationError):
+                        _validated_return_url(url)
+
+    def test_production_return_url_must_match_verified_domain(self):
+        with override_settings(
+            HESABPAY_ENVIRONMENT="production",
+            HESABPAY_VERIFIED_DOMAIN="merchant.example",
+        ):
+            self.assertEqual(
+                _validated_return_url("https://pay.merchant.example/return"),
+                "https://pay.merchant.example/return",
+            )
+            for url in (
+                "http://merchant.example/return",
+                "https://merchant.example.attacker.example/return",
+            ):
+                with self.subTest(url=url):
+                    with self.assertRaises(HesabPayConfigurationError):
+                        _validated_return_url(url)
