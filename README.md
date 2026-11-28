@@ -58,6 +58,7 @@ docs/          architecture, decisions, security, product scope
 - **Phase 5 — Commerce experience:** buyer checkout, order library, seller studio, and private digital delivery.
 - **Phase 6 — Production readiness:** durable private object storage, fail-closed malware scanning, payment reconciliation visibility, operational audit commands, and release gates.
 - **Phase 7 — Financial ledger:** append-only double-entry journals for verified payments, seller-payable accounting, platform fee configuration, seller-scoped ledger reporting, and read-only ledger audits. No automated payouts or refunds.
+- **Phase 8 — Refund controls & reconciliation:** buyer-initiated full-refund requests, staff approval/rejection with immutable review history, and read-only reconciliation of HesabPay transactions against ledger snapshots. No refund execution or automatic reversals.
 - **Future — TVQ feasibility:** legal assessment, utility specification, threat model, independent security review, and a separate go/no-go decision.
 
 ## Non-negotiable engineering rules
