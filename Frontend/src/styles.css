@@ -210,3 +210,20 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+.load-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 30px;
+}
+.load-more button {
+  min-width: 150px;
+  padding: 12px 20px;
+  border: 1px solid #485674;
+  border-radius: 10px;
+  color: #e4eaff;
+  background: #1b2435;
+  font-weight: 600;
+}
+.load-more button:hover:not(:disabled) { background: #27344d; }
+.load-more button:disabled { cursor: wait; opacity: .65; }
