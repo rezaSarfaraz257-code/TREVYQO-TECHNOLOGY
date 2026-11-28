@@ -5,6 +5,7 @@ from unittest.mock import patch
 import httpx
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -311,6 +312,28 @@ class HesabPayPaymentTests(TestCase):
     def test_ledger_posting_failure_rolls_back_paid_transition_and_returns_retryable_error(self, verify):
         attempt = self.create_attempt()
         with self.settings(TREVYQO_PLATFORM_FEE_BPS=10000):
+            response = self.client.post(
+                "/api/v1/webhooks/hesabpay/",
+                self.success_payload(attempt),
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+        self.assertEqual(LedgerEntry.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_ledger_integrity_error_is_retryable_not_acknowledged_as_duplicate(self, verify):
+        attempt = self.create_attempt()
+        with patch(
+            "commerce.payment_services.post_hesabpay_order_payment",
+            side_effect=IntegrityError("ledger unique constraint"),
+        ):
             response = self.client.post(
                 "/api/v1/webhooks/hesabpay/",
                 self.success_payload(attempt),
