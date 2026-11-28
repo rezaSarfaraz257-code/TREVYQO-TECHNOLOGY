@@ -49,6 +49,19 @@ jobs:
           HESABPAY_ENVIRONMENT: "sandbox"
           HESABPAY_LIVE_PAYMENTS_ENABLED: "false"
         run: python manage.py check --deploy --fail-level ERROR
+      - name: Verify production startup rejects a missing host allowlist
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: "ci-only-not-a-real-secret-value-rotate-never-this-placeholder-000000000000"
+          DJANGO_ALLOWED_HOSTS: ""
+          PRIVATE_ASSET_STORAGE_BACKEND: "s3"
+          PRIVATE_ASSET_STORAGE_BUCKET: "ci-placeholder-private-bucket"
+          PRIVATE_ASSET_STORAGE_REGION: "us-east-1"
+        run: |
+          if python manage.py check; then
+            echo "::error::Production unexpectedly started without an explicit DJANGO_ALLOWED_HOSTS allowlist."
+            exit 1
+          fi
       - name: Run backend test suite
         run: python manage.py test
 
