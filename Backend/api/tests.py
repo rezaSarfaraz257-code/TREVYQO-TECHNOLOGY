@@ -1,9 +1,11 @@
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Category, Listing, SellerProfile
+from commerce.models import DigitalAsset
 
 User = get_user_model()
 
@@ -128,6 +130,15 @@ class IdentityAndMarketplaceTests(TestCase):
         profile.save(update_fields=["is_approved"])
         self.client.force_authenticate(user=user)
         created = self.client.post("/api/v1/listings/", self.listing_payload(), format="json")
+        listing = Listing.objects.get(id=created.data["id"])
+        DigitalAsset.objects.create(
+            listing=listing,
+            uploaded_by=user,
+            file=SimpleUploadedFile("clean.zip", b"clean scanned payload"),
+            original_filename="clean.zip",
+            size_bytes=len(b"clean scanned payload"),
+            scan_status=DigitalAsset.ScanStatus.READY,
+        )
         response = self.client.post(f"/api/v1/listings/{created.data['id']}/submit/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["status"], Listing.Status.PENDING_REVIEW)
@@ -251,3 +262,15 @@ class IdentityAndMarketplaceTests(TestCase):
         self.assertEqual(response.status_code, 200)
         listing.refresh_from_db()
         self.assertEqual(listing.status, Listing.Status.ARCHIVED)
+
+
+    def test_approved_digital_product_cannot_submit_without_scanned_asset(self):
+        user, profile = self.create_user("missing-asset@example.com")
+        profile.is_approved = True
+        profile.save(update_fields=["is_approved"])
+        self.client.force_authenticate(user=user)
+        created = self.client.post("/api/v1/listings/", self.listing_payload(), format="json")
+        response = self.client.post(f"/api/v1/listings/{created.data['id']}/submit/")
+        self.assertEqual(response.status_code, 400)
+        listing = Listing.objects.get(id=created.data["id"])
+        self.assertEqual(listing.status, Listing.Status.DRAFT)
