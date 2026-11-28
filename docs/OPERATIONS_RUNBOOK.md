@@ -133,13 +133,20 @@ These commands produce read-only diagnostic reports. Review unresolved payment a
 
 Use managed PostgreSQL automated backups and point-in-time recovery where available. Set and document the recovery point objective (RPO), recovery time objective (RTO), retention, encryption, and backup ownership with the provider.
 
-For an additional operator-controlled logical backup, use a trusted machine with an approved PostgreSQL client and a protected `PGPASSFILE` or provider-issued short-lived credential. Do not put passwords directly in shell history or command arguments.
+For an additional operator-controlled logical backup, use a trusted machine with an approved PostgreSQL client and a protected `PGPASSFILE` (mode `0600`) or provider-issued short-lived credential. Supply connection coordinates through libpq environment variables or a protected service definition. Do not put passwords or credential-bearing connection URIs in shell history, command arguments, CI logs, or process listings.
 
 ```bash
 set -euo pipefail
 umask 077
 
-# DATABASE_URL must be supplied securely by the operator environment.
+# Inject connection coordinates through a secret manager or protected shell.
+# PGPASSFILE must be mode 0600; never print its contents.
+export PGHOST="your-managed-postgres-host"
+export PGPORT="5432"
+export PGUSER="backup_operator"
+export PGDATABASE="trevyqo"
+export PGPASSFILE="/secure-secrets/trevyqo.pgpass"
+
 # Use encrypted storage with restricted access.
 BACKUP_DIR="/secure-backups"
 mkdir -p "$BACKUP_DIR"
@@ -148,7 +155,8 @@ TEMP_BACKUP="$BACKUP_FILE.partial"
 trap 'rm -f "$TEMP_BACKUP" "$TEMP_BACKUP.sha256"' EXIT
 
 pg_dump --format=custom --no-owner --no-acl \
-  --file="$TEMP_BACKUP" "$DATABASE_URL"
+  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
+  --dbname="$PGDATABASE" --file="$TEMP_BACKUP"
 test -s "$TEMP_BACKUP"
 pg_restore --list "$TEMP_BACKUP" >/dev/null
 sha256sum "$TEMP_BACKUP" > "$TEMP_BACKUP.sha256"
@@ -175,13 +183,23 @@ Perform a restore into a new, isolated, non-production PostgreSQL database. Neve
 ```bash
 set -euo pipefail
 
-# Provision an empty isolated database using the provider-approved process.
-# RESTORE_DATABASE_URL must point only to that isolated database.
-pg_restore --exit-on-error --no-owner --no-acl \
-  --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
+# Inject isolated restore connection values securely; never point these at production.
+export PGHOST="isolated-restore-postgres-host"
+export PGPORT="5432"
+export PGUSER="restore_operator"
+export PGPASSFILE="/secure-secrets/trevyqo-restore.pgpass"
+export RESTORE_DATABASE_NAME="trevyqo_restore_drill"
 
-# Point Django only at the isolated restored database.
-export DATABASE_URL="$RESTORE_DATABASE_URL"
+# Provision an empty database on the isolated restore instance.
+createdb --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
+  "$RESTORE_DATABASE_NAME"
+
+pg_restore --exit-on-error --no-owner --no-acl \
+  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
+  --dbname="$RESTORE_DATABASE_NAME" "$BACKUP_FILE"
+
+# Inject a connection URL pointing only to this isolated restored database.
+export DATABASE_URL="<injected-isolated-restore-database-url>"
 cd Backend
 
 python manage.py check
