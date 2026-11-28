@@ -1,4 +1,5 @@
 import json
+import tempfile
 from io import StringIO
 from unittest.mock import patch
 
@@ -18,6 +19,11 @@ User = get_user_model()
 
 class CommerceOperationsTests(TestCase):
     def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.asset_storage = DigitalAsset._meta.get_field("file").storage
+        self.original_storage_location = self.asset_storage._backend._location
+        self.asset_storage._backend._location = self.temp_dir.name
+        self.asset_storage._backend.__dict__.pop("location", None)
         self.category = Category.objects.create(name="Operations", slug="operations")
         self.seller_user = User.objects.create_user(
             username="ops-seller@example.com",
@@ -55,6 +61,11 @@ class CommerceOperationsTests(TestCase):
             currency="AFN",
             idempotency_key="ops-order-0001",
         )
+
+    def tearDown(self):
+        self.asset_storage._backend._location = self.original_storage_location
+        self.asset_storage._backend.__dict__.pop("location", None)
+        self.temp_dir.cleanup()
 
     def test_audit_command_is_json_read_only_and_reports_unresolved_payment(self):
         attempt = PaymentAttempt.objects.create(
