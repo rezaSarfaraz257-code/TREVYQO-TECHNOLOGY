@@ -52,13 +52,15 @@ docs/          architecture, decisions, security, product scope
 
 - **Phase 0 — Foundation:** repository standards, architecture decisions, security baseline, CI.
 - **Phase 1 — Core platform:** identity, catalog, seller profiles, product publishing.
-- **Phase 2 — Commerce:** cart/checkout abstraction, orders, payment-provider adapter, delivery.
-- **Phase 3 — Operations:** moderation, audit trail, observability, support workflows.
-- **Phase 4 — Growth:** analytics, localization, seller tools, integrations.
-- **Phase 5 — Commerce experience:** buyer checkout, order library, seller studio, and private digital delivery.
-- **Phase 6 — Production readiness:** durable private object storage, fail-closed malware scanning, payment reconciliation visibility, operational audit commands, and release gates.
-- **Phase 7 — Financial ledger:** append-only double-entry journals for verified payments, seller-payable accounting, platform fee configuration, seller-scoped ledger reporting, and read-only ledger audits. No automated payouts or refunds.
-- **Phase 8 — Refund controls & reconciliation:** buyer-initiated full-refund requests, staff approval/rejection with immutable review history, and read-only reconciliation of HesabPay transactions against ledger snapshots. No refund execution or automatic reversals.
+- **Phase 2 — Commerce:** idempotent checkout and order lifecycle.
+- **Phase 3 — Secure digital delivery:** private assets, malware quarantine, buyer-authorized downloads.
+- **Phase 4 — HesabPay integration:** sandbox checkout, signed webhook verification, replay defense, and reconciliation boundaries.
+- **Phase 5 — Commerce experience:** React storefront, buyer orders/library, seller studio, and accessible responsive workflows.
+- **Phase 6 — Production readiness:** durable private object storage, fail-closed malware scanning, operational audit commands, and release gates.
+- **Phase 7 — Financial ledger:** append-only double-entry journals for verified payments, seller-payable accounting, platform fee configuration, and seller-scoped reporting. No automated payouts or refunds.
+- **Phase 8 — Refund controls & reconciliation:** buyer-initiated refund requests, staff review with immutable history, and read-only provider reconciliation. No refund execution or automatic reversals.
+- **Phase 9 — Ledger integrity audit:** read-only validation of journal balance, account ownership, payment/order snapshots, provider references, and refund follow-up.
+- **Phase 10 — Production launch readiness:** non-destructive infrastructure probes and a disabled-by-default live-payment release gate. Passing CI or readiness probes is not production launch approval.
 - **Future — TVQ feasibility:** legal assessment, utility specification, threat model, independent security review, and a separate go/no-go decision.
 
 ## Non-negotiable engineering rules
@@ -72,6 +74,6 @@ docs/          architecture, decisions, security, product scope
 - Tests must exercise real application behavior; no fake success paths or placeholder security.
 - Changes should be small, reviewable, tested, and documented.
 
-## Status
+## Current implementation status
 
-The commerce implementation is being developed through dependency-ordered feature branches and draft pull requests. A phase is not considered production-ready merely because its code or CI checks pass; provider onboarding, deployment configuration, operational acceptance, and legal/accounting review remain separate gates.
+Phases 0–10 have been integrated into `main`. The latest recorded Quality workflow validates Django checks, migration drift, backend tests, TypeScript, ESLint, and the Vite production build. The marketplace remains **pre-launch**: private S3 provisioning, ClamAV worker and EICAR acceptance, HesabPay sandbox merchant onboarding and end-to-end evidence, PostgreSQL restore drill, independent security review, and accounting approval are still external acceptance gates. Live payments remain disabled by default; no live capture, automated refunds, payouts, transfers, or custody are authorized by this codebase.
