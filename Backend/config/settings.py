@@ -14,7 +14,7 @@ def env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-only-insecure-key-change-me")
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-development-only-change-before-deploying")
 DEBUG = env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = [
     host.strip()
@@ -22,7 +22,7 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-if not DEBUG and SECRET_KEY == "dev-only-insecure-key-change-me":
+if not DEBUG and SECRET_KEY == "django-insecure-local-development-only-change-before-deploying":
     raise RuntimeError("DJANGO_SECRET_KEY must be set to a strong secret in production.")
 
 INSTALLED_APPS = [
