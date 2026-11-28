@@ -111,9 +111,13 @@ def _decimal_json_number(value):
 
 
 def _validated_checkout_url(value):
-    if not isinstance(value, str) or len(value) > 2048:
+    if not isinstance(value, str) or not value or len(value) > 2048:
         raise HesabPayProtocolError("HesabPay returned an invalid checkout URL.")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayProtocolError("HesabPay returned a malformed checkout URL.") from exc
     host = (parsed.hostname or "").lower()
     if (
         parsed.scheme != "https"
@@ -121,6 +125,8 @@ def _validated_checkout_url(value):
         or not (host == "hesab.com" or host.endswith(".hesab.com"))
         or parsed.username
         or parsed.password
+        or port not in (None, 443)
+        or parsed.fragment
     ):
         raise HesabPayProtocolError("HesabPay returned an untrusted checkout URL.")
     return value
