@@ -110,15 +110,26 @@ class Command(BaseCommand):
                 )
             )
             received_minor = self.amount_to_minor_units(details.get("amount"))
+            # HesabPay documents that the amount received by the merchant can
+            # differ from the checkout total (fees or split transfers). Only
+            # compare against the order snapshot when the merchant explicitly
+            # attests that this integration receives the full checkout amount.
+            receiver_amount_mode = os.environ.get(
+                "HESABPAY_RECEIVED_AMOUNT_MATCH_MODE", ""
+            ).strip()
+            expected_receiver_minor = (
+                attempt.amount_minor_units
+                if receiver_amount_mode == "checkout_total"
+                else None
+            )
             account_matches = bool(
                 merchant_account
                 and isinstance(received_account, str)
                 and received_account == merchant_account
             )
             amount_matches = (
-                received_minor == attempt.amount_minor_units
-                if received_minor is not None
-                else False
+                expected_receiver_minor is not None
+                and received_minor == expected_receiver_minor
             )
             transaction_matches = received_id == transaction_id
             item.update({
@@ -127,7 +138,9 @@ class Command(BaseCommand):
                 "provider_status_verified": status_matches,
                 "receiver_account_verified": account_matches,
                 "received_amount_minor_units": received_minor,
-                "matches_order_amount_snapshot": amount_matches,
+                "expected_receiver_amount_minor_units": expected_receiver_minor,
+                "receiver_amount_match_mode": receiver_amount_mode or None,
+                "matches_expected_receiver_amount": amount_matches,
                 "transaction_id_matches": transaction_matches,
                 "decision": (
                     "candidate_for_manual_confirmation"
