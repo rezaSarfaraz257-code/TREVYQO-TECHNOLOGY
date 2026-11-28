@@ -1,5 +1,6 @@
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -10,6 +11,8 @@ from .payment_services import PaymentFlowError, process_hesabpay_webhook, start_
 
 class OrderPaymentListCreateView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_checkout"
 
     def get_order(self, request, order_id):
         return get_object_or_404(Order, id=order_id, buyer=request.user)
@@ -47,7 +50,8 @@ class OrderPaymentListCreateView(APIView):
 class HesabPayWebhookView(APIView):
     authentication_classes = []
     permission_classes = [permissions.AllowAny]
-    throttle_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "payment_webhook"
 
     def post(self, request):
         try:
