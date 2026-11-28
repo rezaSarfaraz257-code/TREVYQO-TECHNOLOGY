@@ -119,3 +119,14 @@ Only AFN orders within the provider's published amount limit are accepted. Order
 - The displayed balance is an accounting payable only; it is not a confirmed bank balance or an immediately withdrawable amount.
 
 The accounting model, fee configuration, operational audit, and payout exclusions are documented in [phase-7-financial-ledger.md](./phase-7-financial-ledger.md).
+
+
+## Refund request and review
+
+- `POST /api/v1/orders/{order_id}/refunds/` — authenticated order buyer may request a full refund with an `Idempotency-Key` header and a reason.
+- `GET /api/v1/orders/{order_id}/refunds/` — buyer-only read of the existing request.
+- `POST /api/v1/staff/refunds/{refund_id}/review/` — staff-only approval or rejection with an optional review note.
+- A refund approval is only permission to proceed with manual provider processing. It does not execute a refund, change the order status, or reverse the ledger.
+- Only one full-refund request is allowed per order. The amount is derived from the verified ledger journal, not client input.
+
+The request lifecycle, reconciliation command, and production gates are documented in [phase-8-refunds-reconciliation.md](./phase-8-refunds-reconciliation.md).
