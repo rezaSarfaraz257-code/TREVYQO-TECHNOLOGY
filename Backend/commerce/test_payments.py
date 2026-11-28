@@ -460,6 +460,22 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(PaymentEvent.objects.count(), 0)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_fractional_provider_success_status_code_is_rejected(self, verify):
+        attempt = self.create_attempt()
+        payload = {**self.success_payload(attempt), "status_code": 10.9}
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/", payload, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_same_provider_transaction_reference_cannot_acknowledge_conflicting_event_type(
         self, verify
     ):
