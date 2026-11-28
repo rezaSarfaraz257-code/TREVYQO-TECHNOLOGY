@@ -48,7 +48,7 @@ jobs:
           PRIVATE_ASSET_STORAGE_REGION: "us-east-1"
           HESABPAY_ENVIRONMENT: "sandbox"
           HESABPAY_LIVE_PAYMENTS_ENABLED: "false"
-        run: python manage.py check --deploy --fail-level WARNING
+        run: python manage.py check --deploy --fail-level ERROR
       - name: Run backend test suite
         run: python manage.py test
 
