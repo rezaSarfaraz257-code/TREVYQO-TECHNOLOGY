@@ -58,10 +58,20 @@ jobs:
           PRIVATE_ASSET_STORAGE_BUCKET: "ci-placeholder-private-bucket"
           PRIVATE_ASSET_STORAGE_REGION: "us-east-1"
         run: |
-          if python manage.py check; then
+          set +e
+          output="$(python manage.py check 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
             echo "::error::Production unexpectedly started without an explicit DJANGO_ALLOWED_HOSTS allowlist."
             exit 1
           fi
+          if ! grep -Fq "Production DJANGO_ALLOWED_HOSTS must contain explicit hostnames" <<< "$output"; then
+            printf '%s\n' "$output"
+            echo "::error::Startup failed for an unexpected reason; the host allowlist guard was not verified."
+            exit 1
+          fi
+          echo "Production startup correctly rejected the missing host allowlist."
       - name: Run backend test suite
         run: python manage.py test
 
