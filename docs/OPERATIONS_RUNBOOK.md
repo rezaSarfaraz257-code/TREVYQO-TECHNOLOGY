@@ -134,15 +134,27 @@ Use managed PostgreSQL automated backups and point-in-time recovery where availa
 For an additional operator-controlled logical backup, use a trusted machine with an approved PostgreSQL client and a protected `PGPASSFILE` or provider-issued short-lived credential. Do not put passwords directly in shell history or command arguments.
 
 ```bash
+set -euo pipefail
+umask 077
+
 # DATABASE_URL must be supplied securely by the operator environment.
-# BACKUP_FILE should be on encrypted storage with restricted access.
-export BACKUP_FILE="/secure-backups/trevyqo-$(date -u +%Y%m%dT%H%M%SZ).dump"
+# Use encrypted storage with restricted access.
+BACKUP_DIR="/secure-backups"
+mkdir -p "$BACKUP_DIR"
+BACKUP_FILE="$BACKUP_DIR/trevyqo-$(date -u +%Y%m%dT%H%M%SZ).dump"
+TEMP_BACKUP="$BACKUP_FILE.partial"
+trap 'rm -f "$TEMP_BACKUP" "$TEMP_BACKUP.sha256"' EXIT
 
 pg_dump --format=custom --no-owner --no-acl \
-  --file="$BACKUP_FILE" "$DATABASE_URL"
+  --file="$TEMP_BACKUP" "$DATABASE_URL"
+test -s "$TEMP_BACKUP"
+pg_restore --list "$TEMP_BACKUP" >/dev/null
+sha256sum "$TEMP_BACKUP" > "$TEMP_BACKUP.sha256"
 
-pg_restore --list "$BACKUP_FILE" >/dev/null
-sha256sum "$BACKUP_FILE" > "$BACKUP_FILE.sha256"
+# Publish only after dump and archive validation both succeed.
+mv "$TEMP_BACKUP" "$BACKUP_FILE"
+mv "$TEMP_BACKUP.sha256" "$BACKUP_FILE.sha256"
+trap - EXIT
 ```
 
 After creation:
@@ -159,11 +171,11 @@ After creation:
 Perform a restore into a new, isolated, non-production PostgreSQL database. Never restore over production as part of a drill.
 
 ```bash
+set -euo pipefail
+
 # Provision an empty isolated database using the provider-approved process.
 # RESTORE_DATABASE_URL must point only to that isolated database.
-createdb "$RESTORE_DATABASE_NAME"
-
-pg_restore --no-owner --no-acl \
+pg_restore --exit-on-error --no-owner --no-acl \
   --dbname="$RESTORE_DATABASE_URL" "$BACKUP_FILE"
 
 # Point Django only at the isolated restored database.
