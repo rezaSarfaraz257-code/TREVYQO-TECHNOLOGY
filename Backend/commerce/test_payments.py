@@ -409,6 +409,52 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_integrity_race_rejects_conflicting_duplicate_webhook_event(self, verify):
+        attempt = self.create_attempt()
+        duplicate = SimpleNamespace(
+            attempt_id=attempt.id,
+            event_type="payment_success",
+            amount_minor_units=2500,
+            session_id=attempt.provider_session_id,
+        )
+        no_duplicate = SimpleNamespace(first=lambda: None)
+        conflicting_duplicate = SimpleNamespace(first=lambda: duplicate)
+
+        with (
+            patch.object(
+                PaymentEvent.objects,
+                "filter",
+                side_effect=[no_duplicate, conflicting_duplicate],
+            ),
+            patch.object(
+                PaymentEvent.objects,
+                "create",
+                side_effect=IntegrityError("simulated concurrent unique-key collision"),
+            ),
+        ):
+            response = self.client.post(
+                "/api/v1/webhooks/hesabpay/",
+                {
+                    "success": False,
+                    "user_id": str(attempt.id),
+                    "transaction_id": "txn-hesab-001",
+                    "session_id": attempt.provider_session_id,
+                    "reason": "conflicting_provider_event",
+                    "signature": "verified-signature",
+                    "timestamp": "1764350001",
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_payment_failure_does_not_downgrade_verified_paid_order(self, verify):
         attempt = self.create_attempt()
         success = self.client.post(
