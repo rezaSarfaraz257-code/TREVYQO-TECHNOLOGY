@@ -264,9 +264,16 @@ def process_hesabpay_webhook(payload):
 
     success = payload.get("success")
     if success is True:
-        try:
-            status_code = int(payload.get("status_code"))
-        except (ValueError, TypeError):
+        raw_status_code = payload.get("status_code")
+        if isinstance(raw_status_code, bool):
+            status_code = None
+        elif isinstance(raw_status_code, int):
+            status_code = raw_status_code
+        elif isinstance(raw_status_code, str) and raw_status_code.isdecimal():
+            status_code = int(raw_status_code)
+        else:
+            # Do not truncate fractional floats (e.g. 10.9) into a valid
+            # provider success code.
             status_code = None
         if status_code != 10 or not transaction_id:
             raise InvalidWebhook("Payment-success event is missing a confirmed transaction.")
