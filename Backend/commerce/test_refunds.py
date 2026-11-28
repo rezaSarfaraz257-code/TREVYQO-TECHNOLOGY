@@ -146,7 +146,7 @@ class RefundWorkflowTests(TestCase):
             currency="AFN",
             provider_transaction_id="refund-corrupt-provider-txn-001",
         )
-        clearing = LedgerAccount.objects.create(
+        clearing = LedgerAccount.objects.get(
             account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
             currency="AFN",
         )
