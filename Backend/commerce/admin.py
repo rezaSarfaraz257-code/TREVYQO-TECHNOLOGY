@@ -14,7 +14,7 @@ class OrderAdmin(admin.ModelAdmin):
     readonly_fields = (
         "id", "buyer", "seller", "listing", "item_title", "item_kind",
         "unit_price_minor_units", "quantity", "currency", "idempotency_key",
-        "created_at", "updated_at",
+        "created_at", "updated_at", "status",
     )
     actions = ()
 
