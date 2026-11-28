@@ -20,10 +20,17 @@ function makeIdempotencyKey() {
 
 function getProviderReturnStatus() {
   const params = new URLSearchParams(window.location.search);
-  return params.get("payment_status") ?? params.get("payment");
+  const queryStatus = params.get("payment_status") ?? params.get("payment");
+  if (queryStatus) return queryStatus;
+  const path = window.location.pathname.toLowerCase();
+  if (path.endsWith("/payment/success")) return "success";
+  if (path.endsWith("/payment/failure") || path.endsWith("/payment/failed")) return "failure";
+  if (path.endsWith("/payment/pending")) return "pending";
+  return null;
 }
 
 export default function App() {
+  const [providerReturnStatus] = useState<string | null>(() => getProviderReturnStatus());
   const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
@@ -293,6 +300,7 @@ export default function App() {
         <section className="workspace-page">
           <div className="section-heading"><div><p className="eyebrow">PURCHASE HISTORY</p><h2>Your orders</h2></div><button className="secondary-button" onClick={() => void refreshOrders()}>Refresh status</button></div>
           <p className="panel-copy">An order is marked paid only after the provider's verified webhook is processed. A checkout redirect alone is not proof of payment.</p>
+          {providerReturnStatus && <div className="payment-state"><strong>Payment provider returned: {providerReturnStatus.replaceAll("_", " ")}</strong><span>This is an untrusted browser navigation result, not a payment confirmation. The order below shows the verified server-side state.</span></div>}
           {paymentAttempt && <div className="payment-state"><strong>Latest payment attempt: {paymentAttempt.status.replaceAll("_", " ")}</strong><span>{paymentAttempt.failure_code ? `Reference: ${paymentAttempt.failure_code}` : "Check this page again after the provider confirms your payment."}</span></div>}
           {orders.length === 0 ? <div className="empty-state">No orders found for this account.</div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}>
             <div className="order-top"><div><span className="eyebrow">ORDER {order.id.slice(0, 8).toUpperCase()}</span><h3>{order.item_title}</h3><span className="muted">Seller: {order.seller_name}</span></div><span className={`status-pill ${order.status}`}>{order.status.replaceAll("_", " ")}</span></div>
