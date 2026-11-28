@@ -19,6 +19,16 @@ from .serializers import (
 )
 
 
+class LivenessView(APIView):
+    authentication_classes = []
+    permission_classes = []
+    throttle_classes = []
+
+    def get(self, request):
+        # Deliberately dependency-free: a live process must not depend on PostgreSQL.
+        return Response({"status": "ok"})
+
+
 class HealthView(APIView):
     authentication_classes = []
     permission_classes = []

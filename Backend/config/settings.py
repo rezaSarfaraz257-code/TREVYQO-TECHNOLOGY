@@ -14,13 +14,35 @@ def env_bool(name: str, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def validate_production_security_settings(
+    *,
+    debug: bool,
+    allowed_hosts: list[str],
+    ssl_redirect: bool,
+    hsts_seconds: int,
+) -> None:
+    """Fail closed when production is configured without baseline transport controls."""
+    if debug:
+        return
+    if not allowed_hosts or "*" in allowed_hosts:
+        raise RuntimeError("Production DJANGO_ALLOWED_HOSTS must contain explicit hostnames; wildcard/empty is unsafe.")
+    if not ssl_redirect:
+        raise RuntimeError("Production SECURE_SSL_REDIRECT must remain enabled.")
+    if hsts_seconds <= 0:
+        raise RuntimeError("Production SECURE_HSTS_SECONDS must be greater than zero.")
+
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-development-only-change-before-deploying")
 DEBUG = env_bool("DJANGO_DEBUG", False)
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
-    if host.strip()
-]
+
+
+def parse_allowed_hosts(raw_value: str | None, *, debug: bool) -> list[str]:
+    """Use local defaults only in development; production must declare its hosts."""
+    value = raw_value if raw_value is not None else ("localhost,127.0.0.1" if debug else "")
+    return [host.strip() for host in value.split(",") if host.strip()]
+
+
+ALLOWED_HOSTS = parse_allowed_hosts(os.getenv("DJANGO_ALLOWED_HOSTS"), debug=DEBUG)
 
 if not DEBUG and SECRET_KEY == "django-insecure-local-development-only-change-before-deploying":
     raise RuntimeError("DJANGO_SECRET_KEY must be set to a strong secret in production.")
@@ -187,3 +209,9 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = env_bool("SECURE_HSTS_PRELOAD", False)
+    validate_production_security_settings(
+        debug=DEBUG,
+        allowed_hosts=ALLOWED_HOSTS,
+        ssl_redirect=SECURE_SSL_REDIRECT,
+        hsts_seconds=SECURE_HSTS_SECONDS,
+    )

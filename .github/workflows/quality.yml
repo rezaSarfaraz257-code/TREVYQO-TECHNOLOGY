@@ -17,6 +17,7 @@ jobs:
   backend:
     name: Backend tests and Django checks
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       DJANGO_DEBUG: "true"
     defaults:
@@ -27,15 +28,101 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: Backend/requirements.txt
       - run: python -m pip install --upgrade pip
       - run: pip install -r requirements.txt
-      - run: python manage.py check
-      - run: python manage.py makemigrations --check --dry-run
-      - run: python manage.py test
+      - name: Verify dependency consistency
+        run: pip check
+      - name: Run Django system checks
+        run: python manage.py check
+      - name: Verify migration state
+        run: python manage.py makemigrations --check --dry-run
+      - name: Validate production security settings
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: "ci-only-not-a-real-secret-value-rotate-never-this-placeholder-000000000000"
+          DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+          PRIVATE_ASSET_STORAGE_BACKEND: "s3"
+          PRIVATE_ASSET_STORAGE_BUCKET: "ci-placeholder-private-bucket"
+          PRIVATE_ASSET_STORAGE_REGION: "us-east-1"
+          HESABPAY_ENVIRONMENT: "sandbox"
+          HESABPAY_LIVE_PAYMENTS_ENABLED: "false"
+        run: python manage.py check --deploy --fail-level ERROR
+      - name: Verify production startup rejects a missing host allowlist
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: "ci-only-not-a-real-secret-value-rotate-never-this-placeholder-000000000000"
+          DJANGO_ALLOWED_HOSTS: ""
+          PRIVATE_ASSET_STORAGE_BACKEND: "s3"
+          PRIVATE_ASSET_STORAGE_BUCKET: "ci-placeholder-private-bucket"
+          PRIVATE_ASSET_STORAGE_REGION: "us-east-1"
+        run: |
+          set +e
+          output="$(python manage.py check 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "::error::Production unexpectedly started without an explicit DJANGO_ALLOWED_HOSTS allowlist."
+            exit 1
+          fi
+          if ! grep -Fq "Production DJANGO_ALLOWED_HOSTS must contain explicit hostnames" <<< "$output"; then
+            printf '%s\n' "$output"
+            echo "::error::Startup failed for an unexpected reason; the host allowlist guard was not verified."
+            exit 1
+          fi
+          echo "Production startup correctly rejected the missing host allowlist."
+      - name: Run backend test suite
+        run: python manage.py test
+
+  backend-postgres:
+    name: PostgreSQL migration and integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trevyqo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trevyqo_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_DEBUG: "true"
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/trevyqo_test
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: Backend/requirements.txt
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - name: Verify dependency consistency
+        run: pip check
+      - name: Run Django system checks against PostgreSQL
+        run: python manage.py check
+      - name: Verify migration state
+        run: python manage.py makemigrations --check --dry-run
+      - name: Apply migrations to PostgreSQL
+        run: python manage.py migrate --noinput
+      - name: Run backend integration suite against PostgreSQL
+        run: python manage.py test
 
   frontend:
     name: Frontend typecheck, lint, and build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: Frontend

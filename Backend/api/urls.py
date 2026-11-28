@@ -6,6 +6,7 @@ from .views import (
     CategoryViewSet,
     EmailTokenObtainPairView,
     HealthView,
+    LivenessView,
     ListingViewSet,
     MeView,
     RegisterView,
@@ -17,6 +18,7 @@ router.register("categories", CategoryViewSet, basename="category")
 router.register("listings", ListingViewSet, basename="listing")
 
 urlpatterns = [
+    path("health/live/", LivenessView.as_view(), name="api-liveness"),
     path("health/", HealthView.as_view(), name="api-health"),
     path("auth/register/", RegisterView.as_view(), name="auth-register"),
     path("auth/token/", EmailTokenObtainPairView.as_view(), name="token-obtain-pair"),

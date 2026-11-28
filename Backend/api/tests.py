@@ -1,8 +1,12 @@
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.utils import DatabaseError
 from django.test import TestCase
+from unittest.mock import patch
 from django.utils import timezone
 from rest_framework.test import APIClient
+
+from config.settings import parse_allowed_hosts, validate_production_security_settings
 
 from .models import Category, Listing, SellerProfile
 from commerce.models import DigitalAsset
@@ -10,11 +14,88 @@ from commerce.models import DigitalAsset
 User = get_user_model()
 
 
+class ProductionSecurityConfigurationTests(TestCase):
+    def test_allowed_hosts_default_is_local_only_in_debug_mode(self):
+        self.assertEqual(parse_allowed_hosts(None, debug=True), ["localhost", "127.0.0.1"])
+        self.assertEqual(parse_allowed_hosts(None, debug=False), [])
+
+    def test_allowed_hosts_parser_trims_and_discards_empty_entries(self):
+        self.assertEqual(
+            parse_allowed_hosts(" api.example.com, , www.example.com ", debug=False),
+            ["api.example.com", "www.example.com"],
+        )
+
+    def test_debug_mode_allows_local_development_configuration(self):
+        validate_production_security_settings(
+            debug=True,
+            allowed_hosts=[],
+            ssl_redirect=False,
+            hsts_seconds=0,
+        )
+
+    def test_production_rejects_empty_or_wildcard_allowed_hosts(self):
+        for hosts in ([], ["*"]):
+            with self.subTest(hosts=hosts), self.assertRaisesRegex(RuntimeError, "DJANGO_ALLOWED_HOSTS"):
+                validate_production_security_settings(
+                    debug=False,
+                    allowed_hosts=hosts,
+                    ssl_redirect=True,
+                    hsts_seconds=31536000,
+                )
+
+    def test_production_rejects_disabled_https_redirect(self):
+        with self.assertRaisesRegex(RuntimeError, "SECURE_SSL_REDIRECT"):
+            validate_production_security_settings(
+                debug=False,
+                allowed_hosts=["api.example.com"],
+                ssl_redirect=False,
+                hsts_seconds=31536000,
+            )
+
+    def test_production_rejects_disabled_hsts(self):
+        with self.assertRaisesRegex(RuntimeError, "SECURE_HSTS_SECONDS"):
+            validate_production_security_settings(
+                debug=False,
+                allowed_hosts=["api.example.com"],
+                ssl_redirect=True,
+                hsts_seconds=0,
+            )
+
+    def test_production_accepts_explicit_host_and_transport_controls(self):
+        validate_production_security_settings(
+            debug=False,
+            allowed_hosts=["api.example.com"],
+            ssl_redirect=True,
+            hsts_seconds=31536000,
+        )
+
+
 class HealthEndpointTests(TestCase):
+    def test_liveness_does_not_require_database_connectivity(self):
+        with patch("api.views.connection.cursor", side_effect=AssertionError("database access is not allowed")) as cursor:
+            response = APIClient().get("/api/v1/health/live/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        cursor.assert_not_called()
+
     def test_health_reports_application_and_database_status(self):
         response = APIClient().get("/api/v1/health/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "database": "ok"})
+
+    def test_health_returns_service_unavailable_without_leaking_database_errors(self):
+        with patch(
+            "api.views.connection.cursor",
+            side_effect=DatabaseError("sensitive database connection detail"),
+        ):
+            response = APIClient().get("/api/v1/health/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "unhealthy", "database": "unavailable"},
+        )
+        self.assertNotIn("sensitive", response.content.decode())
 
 
 class IdentityAndMarketplaceTests(TestCase):
