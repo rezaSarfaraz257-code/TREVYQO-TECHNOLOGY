@@ -18,8 +18,13 @@ function makeIdempotencyKey() {
   return `web-${crypto.randomUUID()}`;
 }
 
+function getProviderReturnStatus() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("payment_status") ?? params.get("payment") ?? params.get("status");
+}
+
 export default function App() {
-  const [view, setView] = useState<View>("marketplace");
+  const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
@@ -31,7 +36,9 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(() => getProviderReturnStatus()
+    ? { kind: "info", message: "The payment provider redirected back to TREVYQO. This browser return is not proof of payment; refresh your order status while the signed server webhook is verified." }
+    : null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
