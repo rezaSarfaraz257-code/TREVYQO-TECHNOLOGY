@@ -115,6 +115,8 @@ if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND == "s3":
         raise RuntimeError("Production S3-compatible storage endpoints must use HTTPS.")
 
 HESABPAY_ENVIRONMENT = os.getenv("HESABPAY_ENVIRONMENT", "sandbox").strip().lower()
+# Real-money checkout stays disabled until a separately approved launch gate.
+HESABPAY_LIVE_PAYMENTS_ENABLED = env_bool("HESABPAY_LIVE_PAYMENTS_ENABLED", False)
 if HESABPAY_ENVIRONMENT not in {"sandbox", "production"}:
     raise RuntimeError("HESABPAY_ENVIRONMENT must be sandbox or production.")
 HESABPAY_API_URL = (
