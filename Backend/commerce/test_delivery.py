@@ -87,6 +87,8 @@ class DigitalDeliveryTests(TestCase):
         self.assertEqual(asset.size_bytes, len(payload))
         self.assertNotIn("file", response.data)
         self.assertNotIn("url", response.data)
+        with self.assertRaises(ValueError):
+            _ = asset.file.url
         self.assertTrue(os.path.isfile(asset.file.path))
         self.assertNotIn("staticfiles", asset.file.path)
 
