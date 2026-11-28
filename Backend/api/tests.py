@@ -71,6 +71,25 @@ class IdentityAndMarketplaceTests(TestCase):
         self.assertEqual(me.status_code, 200)
         self.assertEqual(me.data["email"], "login@example.com")
 
+    def test_refresh_token_rotation_blacklists_the_previous_token(self):
+        self.create_user("rotation@example.com")
+        pair = self.client.post("/api/v1/auth/token/", {
+            "username": "rotation@example.com",
+            "password": "Safe-Unique-Password-91!",
+        }, format="json")
+        self.assertEqual(pair.status_code, 200)
+
+        rotated = self.client.post("/api/v1/auth/token/refresh/", {
+            "refresh": pair.data["refresh"],
+        }, format="json")
+        self.assertEqual(rotated.status_code, 200)
+        self.assertIn("refresh", rotated.data)
+
+        reused = self.client.post("/api/v1/auth/token/refresh/", {
+            "refresh": pair.data["refresh"],
+        }, format="json")
+        self.assertEqual(reused.status_code, 401)
+
     def test_seller_cannot_self_approve_profile(self):
         user, profile = self.create_user("seller@example.com")
         self.client.force_authenticate(user=user)
