@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
-  cancelOrder, clearSession, createListing, createOrder, downloadAsset, formatPrice,
-  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders,
+  clearSession, createListing, createOrder, downloadAsset, formatPrice,
+  getCategories, getListings, getMe, getOrderAssets, getOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   updateSellerProfile, uploadListingAsset,
 } from "./api";
@@ -310,6 +310,7 @@ export default function App() {
       {view === "seller" && (
         <SellerStudio
           user={user}
+          categories={categories}
           listings={sellerListings}
           assets={sellerAssets}
           setAssets={setSellerAssets}
@@ -327,12 +328,13 @@ export default function App() {
 }
 
 function SellerStudio({
-  user, listings, assets, setAssets, onRefresh, onNotice,
+  user, categories, listings, assets, setAssets, onRefresh, onNotice,
 }: {
   user: UserProfile | null;
+  categories: Category[];
   listings: Listing[];
   assets: Record<number, DigitalAsset[]>;
-  setAssets: React.Dispatch<React.SetStateAction<Record<number, DigitalAsset[]>>>;
+  setAssets: Dispatch<SetStateAction<Record<number, DigitalAsset[]>>>;
   onRefresh: () => Promise<void>;
   onNotice: (notice: Notice | null) => void;
 }) {
@@ -417,7 +419,7 @@ function SellerStudio({
           <label>Description<textarea name="description" required maxLength={10000} rows={4} /></label>
           <div className="form-row"><label>Offer type<select name="kind"><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency"><option value="AFN">AFN</option><option value="USD">USD</option></select></label></div>
           <label>Price in minor units<input name="price_minor_units" type="number" min="1" step="1" required placeholder="e.g. 15000 = 150 AFN if currency uses 2 decimals" /></label>
-          <label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{/* Categories are loaded on the public marketplace; IDs remain server-validated. */}<option value="1">Category ID 1</option></select></label>
+          <label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
           <button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>
           <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
         </form>
