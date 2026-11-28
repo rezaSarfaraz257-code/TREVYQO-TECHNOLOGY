@@ -54,10 +54,12 @@ def _validated_api_base_url():
     except ValueError as exc:
         raise HesabPayConfigurationError("HesabPay API endpoint is invalid.") from exc
     host = (parsed.hostname or "").lower()
+    # These are the documented merchant API origins. A suffix check would also
+    # trust arbitrary, potentially untrusted subdomains and send the API key there.
+    allowed_hosts = {"api-sandbox.hesab.com", "api.hesab.com"}
     if (
         parsed.scheme != "https"
-        or not host
-        or not (host == "hesab.com" or host.endswith(".hesab.com"))
+        or host not in allowed_hosts
         or parsed.username
         or parsed.password
         or port not in (None, 443)
@@ -66,9 +68,9 @@ def _validated_api_base_url():
         or parsed.fragment
     ):
         raise HesabPayConfigurationError(
-            "HesabPay API endpoint must be an HTTPS HesabPay host."
+            "HesabPay API endpoint must match a documented HTTPS merchant API host."
         )
-    return f"https://{parsed.netloc}"
+    return f"https://{host}"
 
 
 def _request(method, path, payload=None):
@@ -219,7 +221,6 @@ def verify_webhook_signature(signature, timestamp):
         {"signature": signature, "timestamp": timestamp},
     )
     return data.get("success") is True
-
 
 
 def get_transaction_detail(transaction_id):
