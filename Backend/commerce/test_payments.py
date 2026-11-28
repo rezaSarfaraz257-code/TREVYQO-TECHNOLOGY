@@ -376,7 +376,9 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(PaymentEvent.objects.count(), 0)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
-    def test_same_provider_transaction_reference_cannot_acknowledge_conflicting_event_type(self, verify):
+    def test_same_provider_transaction_reference_cannot_acknowledge_conflicting_event_type(
+        self, verify
+    ):
         attempt = self.create_attempt()
         success = self.client.post(
             "/api/v1/webhooks/hesabpay/",
