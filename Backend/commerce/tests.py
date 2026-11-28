@@ -89,19 +89,19 @@ class CommerceOrderTests(TestCase):
         self.create_order()
         listed = self.client.get("/api/v1/orders/")
         self.assertEqual(listed.status_code, 200)
-        self.assertEqual(len(listed.data), 1)
+        self.assertEqual(listed.data["count"], 1)
 
         self.client.force_authenticate(user=self.seller_user)
         seller_orders = self.client.get("/api/v1/orders/")
         self.assertEqual(seller_orders.status_code, 200)
-        self.assertEqual(len(seller_orders.data), 1)
+        self.assertEqual(seller_orders.data["count"], 1)
 
         stranger = User.objects.create_user(
             username="stranger@example.com", email="stranger@example.com",
             password="Safe-Unique-Password-91!",
         )
         self.client.force_authenticate(user=stranger)
-        self.assertEqual(self.client.get("/api/v1/orders/").data, [])
+        self.assertEqual(self.client.get("/api/v1/orders/").data["count"], 0)
 
     def test_only_buyer_can_cancel_unpaid_order(self):
         created = self.create_order(key="cancel-order-001")
@@ -131,3 +131,13 @@ class CommerceOrderTests(TestCase):
             "/api/v1/orders/", {"listing_id": self.listing.id}, format="json"
         )
         self.assertEqual(response.status_code, 400)
+
+    def test_order_history_supports_validated_status_filter_and_pagination(self):
+        self.create_order(key="status-filter-001")
+        matching = self.client.get("/api/v1/orders/?status=awaiting_payment")
+        self.assertEqual(matching.status_code, 200)
+        self.assertEqual(matching.data["count"], 1)
+        self.assertEqual(matching.data["results"][0]["status"], Order.Status.AWAITING_PAYMENT)
+
+        invalid = self.client.get("/api/v1/orders/?status=not-a-state")
+        self.assertEqual(invalid.status_code, 400)
