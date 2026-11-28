@@ -91,6 +91,11 @@ class CommerceOrderTests(TestCase):
         self.assertEqual(listed.status_code, 200)
         self.assertEqual(len(listed.data), 1)
 
+        self.client.force_authenticate(user=self.seller_user)
+        seller_orders = self.client.get("/api/v1/orders/")
+        self.assertEqual(seller_orders.status_code, 200)
+        self.assertEqual(len(seller_orders.data), 1)
+
         stranger = User.objects.create_user(
             username="stranger@example.com", email="stranger@example.com",
             password="Safe-Unique-Password-91!",
