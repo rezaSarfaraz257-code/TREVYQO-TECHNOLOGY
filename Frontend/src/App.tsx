@@ -26,8 +26,6 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     getListings(searchTerm, controller.signal)
       .then((page) => setListings(page.results))
       .catch((reason: unknown) => {
@@ -51,7 +49,20 @@ export default function App() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSearchTerm(searchInput.trim());
+    const nextSearch = searchInput.trim();
+    if (nextSearch !== searchTerm) {
+      setLoading(true);
+      setError(null);
+      setSearchTerm(nextSearch);
+    }
+  }
+
+  function selectCategory(categoryId: number | null) {
+    if (categoryId !== selectedCategory) {
+      setLoading(true);
+      setError(null);
+      setSelectedCategory(categoryId);
+    }
   }
 
   return (
@@ -99,7 +110,7 @@ export default function App() {
         <div className="category-list" aria-label="Filter by category">
           <button
             className={selectedCategory === null ? "category-chip active" : "category-chip"}
-            onClick={() => setSelectedCategory(null)}
+            onClick={() => selectCategory(null)}
             type="button"
           >
             All categories
@@ -108,7 +119,7 @@ export default function App() {
             <button
               className={selectedCategory === category.id ? "category-chip active" : "category-chip"}
               key={category.id}
-              onClick={() => setSelectedCategory(category.id)}
+              onClick={() => selectCategory(category.id)}
               type="button"
             >
               {category.name}
