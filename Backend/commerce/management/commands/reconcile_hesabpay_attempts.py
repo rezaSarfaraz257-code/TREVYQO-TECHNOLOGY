@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -87,9 +88,9 @@ class Command(BaseCommand):
             received_id = details.get("hesab_transaction_id")
             received_account = details.get("to_account_number")
             provider_status = details.get("status")
-            configured_success_status = getattr(
-                settings, "HESABPAY_SUCCESS_TRANSACTION_STATUS", ""
-            )
+            configured_success_status = os.environ.get(
+                "HESABPAY_SUCCESS_TRANSACTION_STATUS", ""
+            ).strip()
             # HesabPay explicitly distinguishes a found transaction from its
             # payment status. Never infer success from lookup success or from
             # an illustrative provider status value: require an operator-
