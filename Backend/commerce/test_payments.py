@@ -453,19 +453,17 @@ class HesabPayPaymentTests(TestCase):
         self.order.refresh_from_db()
         attempt.refresh_from_db()
         journal = LedgerJournal.objects.get(order=self.order)
-        events = PaymentEvent.objects.order_by("received_at")
+        self.assertEqual(PaymentEvent.objects.count(), 2)
+        additional_event = PaymentEvent.objects.get(
+            transaction_id="txn-additional-payment"
+        )
 
         self.assertEqual(self.order.status, Order.Status.PAID)
         self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
         self.assertEqual(attempt.provider_transaction_id, "txn-original-settlement")
         self.assertEqual(journal.provider_transaction_id, "txn-original-settlement")
-        self.assertEqual(events.count(), 2)
         self.assertEqual(
-            events.last().transaction_id,
-            "txn-additional-payment",
-        )
-        self.assertEqual(
-            events.last().processing_result,
+            additional_event.processing_result,
             PaymentEvent.ProcessingResult.REVIEW_REQUIRED,
         )
 
