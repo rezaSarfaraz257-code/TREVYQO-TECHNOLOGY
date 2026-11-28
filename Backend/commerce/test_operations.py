@@ -116,3 +116,23 @@ class CommerceOperationsTests(TestCase):
             call_command("audit_commerce_state", "--limit", "0")
         with self.assertRaises(Exception):
             call_command("audit_commerce_state", "--stale-minutes", "0")
+
+
+    def test_audit_reports_scanning_assets_with_missing_claim_timestamp(self):
+        asset = DigitalAsset.objects.create(
+            listing=self.listing,
+            uploaded_by=self.seller_user,
+            file=SimpleUploadedFile("stale.zip", b"scan me"),
+            original_filename="stale.zip",
+            size_bytes=7,
+        )
+        asset.scan_status = DigitalAsset.ScanStatus.SCANNING
+        asset.scan_started_at = None
+        asset.save(update_fields=["scan_status", "scan_started_at"])
+
+        output = StringIO()
+        call_command("audit_commerce_state", "--format", "json", stdout=output)
+        report = json.loads(output.getvalue())
+
+        self.assertEqual(report["asset_scanning"]["stale_count"], 1)
+        self.assertEqual(report["asset_scanning"]["items"][0]["asset_id"], str(asset.id))
