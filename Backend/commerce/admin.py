@@ -1,6 +1,9 @@
 from django.contrib import admin
 
-from .models import (\n    AssetDownload, DigitalAsset, LedgerAccount, LedgerEntry, LedgerJournal,\n    Order, PaymentAttempt, PaymentEvent,\n)
+from .models import (
+    AssetDownload, DigitalAsset, LedgerAccount, LedgerEntry, LedgerJournal,
+    Order, PaymentAttempt, PaymentEvent,
+)
 
 
 @admin.register(Order)
