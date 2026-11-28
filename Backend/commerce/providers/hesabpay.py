@@ -121,10 +121,11 @@ def _validated_checkout_url(value):
     except ValueError as exc:
         raise HesabPayProtocolError("HesabPay returned a malformed checkout URL.") from exc
     host = (parsed.hostname or "").lower()
+    # The provider documents a single checkout origin. Do not trust every
+    # subdomain of hesab.com: a sibling host must never receive a customer.
     if (
         parsed.scheme != "https"
-        or not host
-        or not (host == "hesab.com" or host.endswith(".hesab.com"))
+        or host != "checkout.hesab.com"
         or parsed.username
         or parsed.password
         or port not in (None, 443)
@@ -139,7 +140,11 @@ def _validated_return_url(value):
         return ""
     if not isinstance(value, str) or len(value) > 200:
         raise HesabPayConfigurationError("HesabPay redirect URL is invalid.")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayConfigurationError("HesabPay redirect URL is invalid.") from exc
     allowed_schemes = {"https"} if settings.HESABPAY_ENVIRONMENT == "production" else {"https", "http"}
     host = (parsed.hostname or "").lower()
     if (
@@ -147,6 +152,8 @@ def _validated_return_url(value):
         or not host
         or parsed.username
         or parsed.password
+        or (port not in (None, 443) if parsed.scheme == "https" else port not in (None, 80))
+        or parsed.fragment
     ):
         raise HesabPayConfigurationError("HesabPay redirect URL must use a valid secure URL.")
     if settings.HESABPAY_ENVIRONMENT == "production":
