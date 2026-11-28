@@ -66,6 +66,7 @@ class Order(models.Model):
 class DigitalAsset(models.Model):
     class ScanStatus(models.TextChoices):
         PENDING = "pending_scan", "Pending scan"
+        SCANNING = "scanning", "Scanning"
         READY = "ready", "Ready"
         REJECTED = "rejected", "Rejected"
 
@@ -85,6 +86,7 @@ class DigitalAsset(models.Model):
     scan_status = models.CharField(
         max_length=20, choices=ScanStatus.choices, default=ScanStatus.PENDING, db_index=True
     )
+    scan_started_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
