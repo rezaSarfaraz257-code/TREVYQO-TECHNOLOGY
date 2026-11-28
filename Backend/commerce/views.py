@@ -1,6 +1,7 @@
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
@@ -8,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.models import Listing
-from .models import Order
+from .models import Order, PaymentAttempt
 from .serializers import OrderSerializer
 
 
@@ -129,6 +130,33 @@ class CancelOrderView(APIView):
                     {"detail": "Only orders awaiting payment can be cancelled."},
                     status=status.HTTP_409_CONFLICT,
                 )
+            active_attempt = (
+                PaymentAttempt.objects.select_for_update()
+                .filter(
+                    order=order,
+                    status__in=[
+                        PaymentAttempt.Status.INITIALIZING,
+                        PaymentAttempt.Status.PENDING,
+                        PaymentAttempt.Status.UNKNOWN,
+                        PaymentAttempt.Status.REVIEW_REQUIRED,
+                    ],
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if active_attempt:
+                if (
+                    active_attempt.status == PaymentAttempt.Status.PENDING
+                    and active_attempt.expires_at
+                    and active_attempt.expires_at <= timezone.now()
+                ):
+                    active_attempt.status = PaymentAttempt.Status.EXPIRED
+                    active_attempt.save(update_fields=["status", "updated_at"])
+                else:
+                    return Response(
+                        {"detail": "An active or unresolved payment attempt must be reconciled before cancellation."},
+                        status=status.HTTP_409_CONFLICT,
+                    )
             order.status = Order.Status.CANCELLED
             order.save(update_fields=["status", "updated_at"])
         return Response(OrderSerializer(order).data)

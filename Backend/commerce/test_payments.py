@@ -1,0 +1,412 @@
+from datetime import timedelta
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from api.models import Category, Listing, SellerProfile
+from commerce.models import Order, PaymentAttempt, PaymentEvent
+from commerce.payment_services import (
+    PaymentConflict,
+    start_hesabpay_attempt,
+)
+from commerce.providers.hesabpay import (
+    HesabPayProtocolError,
+    PaymentSession,
+    create_payment_session,
+    verify_webhook_signature,
+)
+
+User = get_user_model()
+
+
+class HesabPayPaymentTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.category = Category.objects.create(name="Payments", slug="payments")
+        self.seller_user = User.objects.create_user(
+            username="payment-seller@example.com",
+            email="payment-seller@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.seller = SellerProfile.objects.create(
+            user=self.seller_user, display_name="Payment Seller", is_approved=True
+        )
+        self.buyer = User.objects.create_user(
+            username="payment-buyer@example.com",
+            email="payment-buyer@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.order = self.create_order()
+        self.client.force_authenticate(user=self.buyer)
+
+    def create_order(self, currency="AFN"):
+        listing = Listing.objects.create(
+            seller=self.seller,
+            category=self.category,
+            title="Digital workbook",
+            summary="A downloadable workbook.",
+            description="A complete digital workbook.",
+            kind=Listing.Kind.DIGITAL_PRODUCT,
+            price_minor_units=2500,
+            currency=currency,
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        return Order.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=listing,
+            item_title=listing.title,
+            item_kind=listing.kind,
+            unit_price_minor_units=listing.price_minor_units,
+            quantity=1,
+            currency=currency,
+            idempotency_key=f"initial-order-{currency}",
+        )
+
+    def session(self):
+        return PaymentSession(
+            session_id="00000000-0000-4000-8000-000000000001",
+            checkout_url="https://checkout.hesab.com/session/example",
+            expires_at=timezone.now() + timedelta(minutes=15),
+        )
+
+    def create_attempt(self, key="payment-attempt-01"):
+        return PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.PENDING,
+            idempotency_key=key,
+            amount_minor_units=self.order.total_minor_units,
+            currency=self.order.currency,
+            provider_session_id=self.session().session_id,
+            checkout_url=self.session().checkout_url,
+            expires_at=self.session().expires_at,
+        )
+
+    def success_payload(self, attempt, transaction_id="txn-hesab-001", amount="25.00"):
+        return {
+            "success": True,
+            "status_code": 10,
+            "transaction_id": transaction_id,
+            "user_id": str(attempt.id),
+            "session_id": attempt.provider_session_id,
+            "amount": amount,
+            "signature": "verified-signature",
+            "timestamp": "1764350000",
+        }
+
+    @patch("commerce.payment_services.create_payment_session")
+    def test_checkout_creates_provider_session_and_is_idempotent(self, create_session):
+        create_session.return_value = self.session()
+        with self.settings(HESABPAY_API_KEY="sandbox-key", HESABPAY_ENVIRONMENT="sandbox"):
+            first = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="pay-session-0001",
+            )
+            second = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="pay-session-0001",
+            )
+            conflict = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="pay-session-0002",
+            )
+
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(first.data["status"], PaymentAttempt.Status.PENDING)
+        self.assertEqual(first.data["amount_minor_units"], 2500)
+        self.assertEqual(first.data["currency"], "AFN")
+        self.assertEqual(first.data["checkout_url"], self.session().checkout_url)
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.data["id"], first.data["id"])
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(create_session.call_count, 1)
+        self.assertEqual(PaymentAttempt.objects.count(), 1)
+
+    def test_checkout_requires_merchant_credentials(self):
+        with self.settings(HESABPAY_API_KEY=""):
+            response = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="missing-key-001",
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(PaymentAttempt.objects.count(), 0)
+
+    @patch("commerce.payment_services.create_payment_session")
+    def test_checkout_rejects_non_afn_orders(self, create_session):
+        usd_order = self.create_order(currency="USD")
+        with self.settings(HESABPAY_API_KEY="sandbox-key"):
+            response = self.client.post(
+                f"/api/v1/orders/{usd_order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="usd-payment-001",
+            )
+        self.assertEqual(response.status_code, 409)
+        create_session.assert_not_called()
+
+    @patch("commerce.payment_services.create_payment_session")
+    def test_unknown_provider_outcome_blocks_automatic_retry(self, create_session):
+        from commerce.providers.hesabpay import HesabPayUnavailable
+
+        create_session.side_effect = HesabPayUnavailable("timeout")
+        with self.settings(HESABPAY_API_KEY="sandbox-key"):
+            response = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="unknown-payment-01",
+            )
+            retry = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="unknown-payment-02",
+            )
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(retry.status_code, 409)
+        self.assertEqual(
+            PaymentAttempt.objects.get().status, PaymentAttempt.Status.UNKNOWN
+        )
+
+    def test_only_order_buyer_can_view_or_start_payment(self):
+        self.client.force_authenticate(user=self.seller_user)
+        response = self.client.post(
+            f"/api/v1/orders/{self.order.id}/payments/",
+            {},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="seller-pay-0001",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_provider_session_request_uses_server_key_and_minor_unit_snapshot(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "success": True,
+                "session_id": self.session().session_id,
+                "url": self.session().checkout_url,
+                "expires_at": self.session().expires_at.isoformat(),
+            },
+        )
+        attempt = PaymentAttempt(
+            idempotency_key="provider-session-01",
+            order=self.order,
+            amount_minor_units=2500,
+            currency="AFN",
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+            HESABPAY_ENVIRONMENT="sandbox",
+        ):
+            result = create_payment_session(attempt, self.order)
+
+        self.assertEqual(result.session_id, self.session().session_id)
+        args, kwargs = request.call_args
+        self.assertEqual(args[0], "POST")
+        self.assertEqual(args[1], "https://api-sandbox.hesab.com/api/v1/payment/create-session")
+        self.assertEqual(kwargs["headers"]["Authorization"], "API-KEY server-only-key")
+        self.assertEqual(kwargs["json"]["user_id"], str(attempt.id))
+        self.assertEqual(kwargs["json"]["items"][0]["price"], 25)
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_provider_rejects_untrusted_checkout_redirect(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "success": True,
+                "session_id": self.session().session_id,
+                "url": "https://evil.example/checkout",
+                "expires_at": self.session().expires_at.isoformat(),
+            },
+        )
+        attempt = PaymentAttempt(
+            idempotency_key="provider-session-02",
+            order=self.order,
+            amount_minor_units=2500,
+            currency="AFN",
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+            HESABPAY_ENVIRONMENT="sandbox",
+        ):
+            with self.assertRaises(HesabPayProtocolError):
+                create_payment_session(attempt, self.order)
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_signature_verification_calls_provider_verification_endpoint(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=200, json=lambda: {"success": True}
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+        ):
+            verified = verify_webhook_signature("sig", "1764350000")
+        self.assertTrue(verified)
+        args, kwargs = request.call_args
+        self.assertEqual(args[1], "https://api-sandbox.hesab.com/api/v1/hesab/webhooks/verify-signature")
+        self.assertEqual(kwargs["json"], {"signature": "sig", "timestamp": "1764350000"})
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_signed_validation_challenge_never_changes_an_order(self, verify):
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                "type": "webhook.validation",
+                "test": True,
+                "validation_id": "challenge-uuid",
+                "signature": "signed",
+                "timestamp": "1764350000",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["validation"], True)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        verify.assert_called_once()
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_verified_payment_success_marks_order_paid_and_is_idempotent(self, verify):
+        attempt = self.create_attempt()
+        payload = self.success_payload(attempt)
+        first = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+        second = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(attempt.provider_transaction_id, "txn-hesab-001")
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(verify.call_count, 2)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=False)
+    def test_invalid_signature_never_marks_order_paid(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 401)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_amount_mismatch_never_marks_order_paid(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, amount="24.99"),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_payment_failure_does_not_downgrade_verified_paid_order(self, verify):
+        attempt = self.create_attempt()
+        success = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        failure = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                "success": False,
+                "user_id": str(attempt.id),
+                "session_id": attempt.provider_session_id,
+                "reason": "late_failure",
+                "signature": "signed-again",
+                "timestamp": "1764350001",
+            },
+            format="json",
+        )
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(failure.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(PaymentEvent.objects.count(), 2)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_ambiguous_merchant_transfer_failure_requires_reconciliation(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                "success": False,
+                "user_id": str(attempt.id),
+                "session_id": attempt.provider_session_id,
+                "reason": "payment_declined",
+                "failure_stage": "merchant_transfer",
+                "payment_method": "international_card",
+                "amount": "25.00",
+                "signature": "signed",
+                "timestamp": "1764350000",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        attempt.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_payment_history_is_private_to_order_buyer(self, verify):
+        attempt = self.create_attempt()
+        self.client.force_authenticate(user=self.buyer)
+        visible = self.client.get(f"/api/v1/orders/{self.order.id}/payments/")
+        self.assertEqual(visible.status_code, 200)
+        self.assertEqual(len(visible.data), 1)
+
+        self.client.force_authenticate(user=self.seller_user)
+        denied = self.client.get(f"/api/v1/orders/{self.order.id}/payments/")
+        self.assertEqual(denied.status_code, 404)
+
+
+    def test_order_cannot_be_cancelled_during_active_checkout_but_can_after_expiry(self):
+        attempt = self.create_attempt()
+        blocked = self.client.post(f"/api/v1/orders/{self.order.id}/cancel/")
+        self.assertEqual(blocked.status_code, 409)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+
+        attempt.expires_at = timezone.now() - timedelta(seconds=1)
+        attempt.save(update_fields=["expires_at"])
+        cancelled = self.client.post(f"/api/v1/orders/{self.order.id}/cancel/")
+        self.assertEqual(cancelled.status_code, 200)
+        attempt.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.EXPIRED)
+        self.assertEqual(self.order.status, Order.Status.CANCELLED)

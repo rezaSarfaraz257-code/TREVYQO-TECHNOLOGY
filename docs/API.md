@@ -99,3 +99,14 @@ The complete security contract, ClamAV operation, and deployment limitations are
 - `GET /api/v1/orders/{order_id}/assets/{asset_id}/download/` streams the private file only to that paid buyer.
 
 Uploads remain quarantined until the ClamAV management command marks them clean. No public media URL is exposed and no client-facing payment-completion endpoint is provided.
+
+
+## HesabPay payment sessions and webhooks
+
+See [HESABPAY_PAYMENTS.md](./HESABPAY_PAYMENTS.md) for the provider contract, environment configuration, webhook trust model, and production requirements.
+
+- `POST /api/v1/orders/{uuid}/payments/` creates or resumes a hosted checkout session for the authenticated buyer. Requires an `Idempotency-Key` header.
+- `GET /api/v1/orders/{uuid}/payments/` lists payment attempts for the authenticated buyer.
+- `POST /api/v1/webhooks/hesabpay/` receives provider validation challenges and signed payment events.
+
+Only AFN orders within the provider's published amount limit are accepted. Order state changes to `paid` only after the server verifies the HesabPay webhook signature and matches the merchant reference, amount, currency, and transaction reference. Browser redirects never confirm payment.
