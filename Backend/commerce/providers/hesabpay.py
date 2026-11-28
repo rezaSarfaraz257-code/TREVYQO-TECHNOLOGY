@@ -59,7 +59,7 @@ def _request(method, path, payload=None):
             json=payload,
             timeout=getattr(settings, "HESABPAY_TIMEOUT_SECONDS", 10),
         )
-    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+    except httpx.RequestError as exc:
         raise HesabPayUnavailable("HesabPay did not return a confirmed response.") from exc
 
     try:
@@ -99,6 +99,23 @@ def _validated_checkout_url(value):
     return value
 
 
+def _validated_return_url(value):
+    if not value:
+        return ""
+    if not isinstance(value, str) or len(value) > 200:
+        raise HesabPayConfigurationError("HesabPay redirect URL is invalid.")
+    parsed = urlsplit(value)
+    allowed_schemes = {"https"} if settings.HESABPAY_ENVIRONMENT == "production" else {"https", "http"}
+    if (
+        parsed.scheme not in allowed_schemes
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+    ):
+        raise HesabPayConfigurationError("HesabPay redirect URL must use a valid secure URL.")
+    return value
+
+
 def create_payment_session(attempt, order):
     amount = Decimal(attempt.amount_minor_units) / Decimal(100)
     if amount <= 0 or amount > Decimal("999999.99"):
@@ -118,8 +135,8 @@ def create_payment_session(attempt, order):
     if email:
         payload["email"] = email[:254]
 
-    success_url = getattr(settings, "HESABPAY_SUCCESS_URL", "").strip()
-    failure_url = getattr(settings, "HESABPAY_FAILURE_URL", "").strip()
+    success_url = _validated_return_url(getattr(settings, "HESABPAY_SUCCESS_URL", "").strip())
+    failure_url = _validated_return_url(getattr(settings, "HESABPAY_FAILURE_URL", "").strip())
     if success_url:
         payload["redirect_success_url"] = success_url
     if failure_url:
