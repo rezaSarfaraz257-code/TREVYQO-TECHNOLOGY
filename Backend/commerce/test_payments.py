@@ -468,6 +468,33 @@ class HesabPayPaymentTests(TestCase):
         )
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_success_with_existing_transaction_on_pending_attempt_requires_review(self, verify):
+        attempt = self.create_attempt()
+        attempt.provider_transaction_id = "txn-preexisting-unreconciled"
+        attempt.save(update_fields=["provider_transaction_id"])
+
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-new-success"),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        event = PaymentEvent.objects.get(transaction_id="txn-new-success")
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(
+            attempt.provider_transaction_id, "txn-preexisting-unreconciled"
+        )
+        self.assertEqual(
+            attempt.failure_code, "existing_transaction_requires_reconciliation"
+        )
+        self.assertEqual(event.processing_result, PaymentEvent.ProcessingResult.REVIEW_REQUIRED)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_success_webhook_ignores_failure_stage_and_duplicate_remains_idempotent(self, verify):
         attempt = self.create_attempt()
         payload = {
