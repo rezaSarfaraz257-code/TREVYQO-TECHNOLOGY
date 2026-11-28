@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.utils import DatabaseError
 from django.test import TestCase
 from unittest.mock import patch
 from django.utils import timezone
@@ -81,6 +82,20 @@ class HealthEndpointTests(TestCase):
         response = APIClient().get("/api/v1/health/")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok", "database": "ok"})
+
+    def test_health_returns_service_unavailable_without_leaking_database_errors(self):
+        with patch(
+            "api.views.connection.cursor",
+            side_effect=DatabaseError("sensitive database connection detail"),
+        ):
+            response = APIClient().get("/api/v1/health/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "unhealthy", "database": "unavailable"},
+        )
+        self.assertNotIn("sensitive", response.content.decode())
 
 
 class IdentityAndMarketplaceTests(TestCase):
