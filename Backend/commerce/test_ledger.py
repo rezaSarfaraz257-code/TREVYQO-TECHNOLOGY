@@ -158,3 +158,39 @@ class FinancialLedgerTests(TestCase):
         self.client.force_authenticate(user=self.buyer)
         denied = self.client.get("/api/v1/seller/ledger/")
         self.assertEqual(denied.status_code, 404)
+
+    def test_idempotent_retry_rejects_incomplete_existing_journal(self):
+        from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
+
+        clearing = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            currency="AFN",
+        )
+        payable = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
+            seller=self.seller,
+            currency="AFN",
+        )
+        journal = LedgerJournal.objects.create(
+            order=self.order,
+            payment_attempt=self.attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=self.attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=250,
+            seller_net_minor_units=2250,
+            currency="AFN",
+            description="Intentionally incomplete test journal",
+        )
+        LedgerEntry.objects.create(
+            journal=journal,
+            account=clearing,
+            side=LedgerEntry.Side.DEBIT,
+            amount_minor_units=2500,
+        )
+
+        with self.assertRaises(LedgerPostingError):
+            post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerEntry.objects.filter(journal=journal).count(), 1)
