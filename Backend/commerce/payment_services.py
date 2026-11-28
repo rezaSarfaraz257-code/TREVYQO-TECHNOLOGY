@@ -308,6 +308,28 @@ def process_hesabpay_webhook(payload):
                     raise InvalidWebhook(
                         "Provider transaction reference is already associated with another payment attempt."
                     )
+                # A provider reference is an idempotency identity, not permission
+                # to acknowledge a different event under the same reference.
+                if duplicate.event_type != event_type:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with a previously recorded event type."
+                    )
+                if (
+                    amount_minor is not None
+                    and duplicate.amount_minor_units is not None
+                    and amount_minor != duplicate.amount_minor_units
+                ):
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded amount."
+                    )
+                if (
+                    session_id
+                    and duplicate.session_id
+                    and session_id != duplicate.session_id
+                ):
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded session."
+                    )
                 return {"success": True, "duplicate": True}
 
             if session_id and not attempt.provider_session_id:
