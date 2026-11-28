@@ -74,11 +74,18 @@ class HesabPayReturnUrlValidationTests(SimpleTestCase):
             with self.assertRaises(HesabPayConfigurationError):
                 _validated_return_url("https://[::1")
 
-    def test_rejects_non_default_ports_and_fragments(self):
+    def test_sandbox_allows_local_development_callback_ports(self):
         with override_settings(HESABPAY_ENVIRONMENT="sandbox"):
+            url = "http://localhost:8000/payment/return"
+            self.assertEqual(_validated_return_url(url), url)
+
+    def test_production_rejects_non_default_ports_and_fragments(self):
+        with override_settings(
+            HESABPAY_ENVIRONMENT="production",
+            HESABPAY_VERIFIED_DOMAIN="merchant.example",
+        ):
             for url in (
                 "https://merchant.example:8443/return",
-                "http://merchant.example:8080/return",
                 "https://merchant.example/return#fragment",
             ):
                 with self.subTest(url=url):
