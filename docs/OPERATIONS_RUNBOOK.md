@@ -30,10 +30,12 @@ Inject secrets through the hosting platform's secret manager. Do not commit prod
 | `DJANGO_SETTINGS_MODULE` | `config.settings` | `config.settings` |
 | `DJANGO_SECRET_KEY` | unique local random value | strong unique secret from secret manager |
 | `DJANGO_DEBUG` | `true` | `false` |
-| `DJANGO_ALLOWED_HOSTS` | localhost/127.0.0.1 | exact API hostnames only |
+| `DJANGO_ALLOWED_HOSTS` | localhost/127.0.0.1 | explicit API hostnames; empty and `*` are rejected |
+| `SECURE_SSL_REDIRECT` | not applied in DEBUG mode | must remain `true` |
+| `SECURE_HSTS_SECONDS` | not applied in DEBUG mode | must be greater than `0`; default is one year |
 | `DATABASE_URL` | local PostgreSQL or SQLite fallback | managed PostgreSQL TLS connection |
 
-Production must not use the example Django secret, SQLite, wildcard allowed hosts, or a developer workstation database. Restrict database network access to the application and authorized operator paths. Use separate credentials for application runtime, migrations/administration, and backup jobs where the hosting provider supports them.
+Production startup now fails closed if `DJANGO_ALLOWED_HOSTS` is empty or contains `*`, `SECURE_SSL_REDIRECT` is disabled, or `SECURE_HSTS_SECONDS` is zero/negative. The CI production-settings check exercises the valid production configuration; unit tests cover each rejected configuration. Production must not use the example Django secret, SQLite, wildcard allowed hosts, or a developer workstation database. Restrict database network access to the application and authorized operator paths. Use separate credentials for application runtime, migrations/administration, and backup jobs where the hosting provider supports them.
 
 Keep HSTS enabled over HTTPS, but do not set `SECURE_HSTS_PRELOAD=true` merely to silence a deployment warning. Browser preload submission is a separate domain-level commitment: first verify that every affected subdomain supports HTTPS, assess rollback implications, and obtain approval from the domain owner.
 
