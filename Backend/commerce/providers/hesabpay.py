@@ -1,0 +1,162 @@
+from dataclasses import dataclass
+from datetime import timedelta
+from decimal import Decimal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+from django.conf import settings
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+
+class HesabPayError(Exception):
+    """Base exception for safe, non-secret HesabPay integration failures."""
+
+
+class HesabPayConfigurationError(HesabPayError):
+    pass
+
+
+class HesabPayUnavailable(HesabPayError):
+    pass
+
+
+class HesabPayRejected(HesabPayError):
+    pass
+
+
+class HesabPayProtocolError(HesabPayError):
+    pass
+
+
+@dataclass(frozen=True)
+class PaymentSession:
+    session_id: str
+    checkout_url: str
+    expires_at: object
+
+
+def _api_key():
+    key = getattr(settings, "HESABPAY_API_KEY", "").strip()
+    if not key:
+        raise HesabPayConfigurationError("HesabPay API key is not configured.")
+    return key
+
+
+def _request(method, path, payload=None):
+    base_url = settings.HESABPAY_API_URL.rstrip("/")
+    headers = {
+        "Authorization": f"API-KEY {_api_key()}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    try:
+        response = httpx.request(
+            method,
+            f"{base_url}{path}",
+            headers=headers,
+            json=payload,
+            timeout=getattr(settings, "HESABPAY_TIMEOUT_SECONDS", 10),
+        )
+    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        raise HesabPayUnavailable("HesabPay did not return a confirmed response.") from exc
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        if response.status_code >= 500:
+            raise HesabPayUnavailable("HesabPay returned an unavailable response.") from exc
+        raise HesabPayProtocolError("HesabPay returned an invalid response.") from exc
+
+    if response.status_code >= 500:
+        raise HesabPayUnavailable("HesabPay is temporarily unavailable.")
+    if response.status_code >= 400:
+        raise HesabPayRejected("HesabPay rejected the request.")
+    if not isinstance(data, dict):
+        raise HesabPayProtocolError("HesabPay returned an unexpected response.")
+    return data
+
+
+def _decimal_json_number(value):
+    # JSON numeric serialization at the provider boundary; internal money stays integer minor units.
+    return float(value) if value != value.to_integral_value() else int(value)
+
+
+def _validated_checkout_url(value):
+    if not isinstance(value, str) or len(value) > 2048:
+        raise HesabPayProtocolError("HesabPay returned an invalid checkout URL.")
+    parsed = urlsplit(value)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not host
+        or not (host == "hesab.com" or host.endswith(".hesab.com"))
+        or parsed.username
+        or parsed.password
+    ):
+        raise HesabPayProtocolError("HesabPay returned an untrusted checkout URL.")
+    return value
+
+
+def create_payment_session(attempt, order):
+    amount = Decimal(attempt.amount_minor_units) / Decimal(100)
+    if amount <= 0 or amount > Decimal("999999.99"):
+        raise HesabPayRejected("Order amount is outside HesabPay's supported range.")
+
+    payload = {
+        "user_id": str(attempt.id),
+        "items": [
+            {
+                "id": str(order.id),
+                "name": order.item_title[:500],
+                "price": _decimal_json_number(amount),
+            }
+        ],
+    }
+    email = getattr(order.buyer, "email", "")
+    if email:
+        payload["email"] = email[:254]
+
+    success_url = getattr(settings, "HESABPAY_SUCCESS_URL", "").strip()
+    failure_url = getattr(settings, "HESABPAY_FAILURE_URL", "").strip()
+    if success_url:
+        payload["redirect_success_url"] = success_url
+    if failure_url:
+        payload["redirect_failure_url"] = failure_url
+
+    data = _request("POST", "/api/v1/payment/create-session", payload)
+    if data.get("success") is not True:
+        raise HesabPayRejected("HesabPay did not create the payment session.")
+
+    raw_session_id = data.get("session_id")
+    try:
+        session_id = str(UUID(str(raw_session_id)))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HesabPayProtocolError("HesabPay returned an invalid session identifier.") from exc
+
+    checkout_url = _validated_checkout_url(data.get("url"))
+    expires_at = parse_datetime(data.get("expires_at", ""))
+    if expires_at is None:
+        expires_at = timezone.now() + timedelta(minutes=15)
+    elif timezone.is_naive(expires_at):
+        expires_at = timezone.make_aware(expires_at, timezone=timezone.get_current_timezone())
+
+    return PaymentSession(
+        session_id=session_id,
+        checkout_url=checkout_url,
+        expires_at=expires_at,
+    )
+
+
+def verify_webhook_signature(signature, timestamp):
+    if not isinstance(signature, str) or not signature or len(signature) > 2048:
+        return False
+    if not isinstance(timestamp, str) or not timestamp.isdecimal() or len(timestamp) > 20:
+        return False
+    data = _request(
+        "POST",
+        "/api/v1/hesab/webhooks/verify-signature",
+        {"signature": signature, "timestamp": timestamp},
+    )
+    return data.get("success") is True
