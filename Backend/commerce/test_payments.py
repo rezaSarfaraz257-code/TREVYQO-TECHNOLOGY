@@ -409,6 +409,33 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_duplicate_transaction_cannot_enrich_missing_amount(self, verify):
+        attempt = self.create_attempt()
+        first_payload = {
+            "success": False,
+            "user_id": str(attempt.id),
+            "transaction_id": "txn-hesab-no-amount",
+            "session_id": attempt.provider_session_id,
+            "reason": "provider_declined",
+            "signature": "verified-signature",
+            "timestamp": "1764350001",
+        }
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/", first_payload, format="json"
+        )
+        conflicting = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {**first_payload, "amount": "25.00", "timestamp": "1764350002"},
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflicting.status_code, 400)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        event = PaymentEvent.objects.get(transaction_id="txn-hesab-no-amount")
+        self.assertIsNone(event.amount_minor_units)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_duplicate_transaction_cannot_change_failure_stage(self, verify):
         attempt = self.create_attempt()
         merchant_transfer = {
