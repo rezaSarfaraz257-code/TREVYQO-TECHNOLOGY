@@ -5,6 +5,7 @@ from unittest.mock import patch
 import httpx
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
@@ -407,6 +408,26 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
         self.assertEqual(PaymentEvent.objects.count(), 1)
         self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_payment_event_is_immutable_audit_record(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = PaymentEvent.objects.get(attempt=attempt)
+
+        event.event_type = "payment_failure"
+        with self.assertRaises(ValidationError):
+            event.save()
+
+        with self.assertRaises(ValidationError):
+            event.delete()
+
+        self.assertEqual(PaymentEvent.objects.get(pk=event.pk).event_type, "payment_success")
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_duplicate_transaction_cannot_enrich_missing_amount(self, verify):
