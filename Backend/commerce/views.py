@@ -22,6 +22,14 @@ class OrderListCreateView(APIView):
             .filter(Q(buyer=request.user) | Q(seller__user=request.user))
             .distinct()
         )
+        role = request.query_params.get("role", "all")
+        if role == "buyer":
+            orders = orders.filter(buyer=request.user)
+        elif role == "seller":
+            orders = orders.filter(seller__user=request.user)
+        elif role != "all":
+            raise ValidationError({"role": "Role must be buyer, seller, or all."})
+
         requested_status = request.query_params.get("status")
         if requested_status:
             valid_statuses = {choice for choice, _ in Order.Status.choices}
