@@ -389,7 +389,11 @@ def process_hesabpay_webhook(payload):
                 transaction_id=transaction_id,
                 session_id=session_id,
                 amount_minor_units=amount_minor,
-                failure_stage=str(payload.get("failure_stage") or "")[:64],
+                failure_stage=(
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                ),
                 payload_sha256=digest,
                 signature_verified=True,
                 processing_result=result,
