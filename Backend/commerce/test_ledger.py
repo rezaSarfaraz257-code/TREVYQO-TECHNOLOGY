@@ -99,7 +99,7 @@ class FinancialLedgerTests(TestCase):
             journal.description = "tampered"
             journal.save()
         entry = LedgerEntry.objects.filter(journal=journal).first()
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             entry.delete()
 
     def test_zero_fee_uses_two_lines_and_keeps_full_seller_payable(self):
