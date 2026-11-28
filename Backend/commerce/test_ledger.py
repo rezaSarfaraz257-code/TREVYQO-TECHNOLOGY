@@ -270,16 +270,25 @@ class FinancialLedgerTests(TestCase):
         journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
         entry = LedgerEntry.objects.filter(journal=journal).first()
         statements = (
+            "TRUNCATE commerce_paymentevent",
             "TRUNCATE commerce_ledgerentry",
             "TRUNCATE commerce_ledgerjournal",
             "TRUNCATE commerce_ledgeraccount",
+            "TRUNCATE commerce_refundreviewevent",
         )
         for sql in statements:
             with self.subTest(sql=sql):
-                with self.assertRaises(DatabaseError):
+                with self.assertRaises(DatabaseError) as raised:
                     with transaction.atomic():
                         with connection.cursor() as cursor:
+                            # Flush deferred FK events first so the failure below
+                            # proves the BEFORE TRUNCATE guard is enforcing policy.
+                            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
                             cursor.execute(sql)
+                self.assertIn(
+                    "Financial audit and posted ledger records are append-only",
+                    str(raised.exception),
+                )
 
         self.assertEqual(LedgerJournal.objects.count(), 1)
         self.assertGreater(LedgerEntry.objects.filter(journal=journal).count(), 0)
