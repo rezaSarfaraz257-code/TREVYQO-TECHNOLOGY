@@ -87,8 +87,7 @@ class CommerceOperationsTests(TestCase):
             storage = PrivateAssetStorage()
         with self.assertRaises(ValueError):
             storage.url("listing-assets/private.zip")
-        with self.assertRaises(ValueError):
-            storage.path("listing-assets/private.zip")
+        self.assertTrue(storage.path("listing-assets/private.zip").endswith("private.zip"))
 
     def test_s3_storage_uses_private_bucket_and_short_lived_signed_urls(self):
         with override_settings(
@@ -108,6 +107,8 @@ class CommerceOperationsTests(TestCase):
         self.assertEqual(kwargs["querystring_expire"], 60)
         self.assertIsNone(kwargs["custom_domain"])
         self.assertEqual(kwargs["object_parameters"]["ServerSideEncryption"], "AES256")
+        with self.assertRaises(ValueError):
+            storage.path("listing-assets/private.zip")
 
     def test_audit_command_validates_limits(self):
         with self.assertRaises(Exception):
