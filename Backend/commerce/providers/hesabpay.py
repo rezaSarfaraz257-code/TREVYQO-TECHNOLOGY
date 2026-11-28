@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
@@ -186,3 +186,21 @@ def verify_webhook_signature(signature, timestamp):
         {"signature": signature, "timestamp": timestamp},
     )
     return data.get("success") is True
+
+
+
+def get_transaction_detail(transaction_id):
+    """Read a transaction from the authenticated merchant account for manual reconciliation."""
+    if not isinstance(transaction_id, str) or not transaction_id or len(transaction_id) > 128:
+        raise HesabPayProtocolError("HesabPay transaction identifier is invalid.")
+    encoded_id = quote(transaction_id, safe="")
+    data = _request("GET", f"/api/v1/hesab/get/transaction-detail/{encoded_id}")
+    if data.get("success") is not True:
+        raise HesabPayRejected("HesabPay did not find an accessible transaction.")
+    details = data.get("data")
+    if not isinstance(details, dict):
+        raise HesabPayProtocolError("HesabPay transaction response is incomplete.")
+    returned_id = details.get("hesab_transaction_id")
+    if not isinstance(returned_id, str) or returned_id != transaction_id:
+        raise HesabPayProtocolError("HesabPay transaction identifier did not match the request.")
+    return details
