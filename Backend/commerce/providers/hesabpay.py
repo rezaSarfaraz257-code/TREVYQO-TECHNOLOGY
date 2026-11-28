@@ -152,7 +152,7 @@ def _validated_return_url(value):
         or not host
         or parsed.username
         or parsed.password
-        or (port not in (None, 443) if parsed.scheme == "https" else port not in (None, 80))
+        or (settings.HESABPAY_ENVIRONMENT == "production" and port not in (None, 443))
         or parsed.fragment
     ):
         raise HesabPayConfigurationError("HesabPay redirect URL must use a valid secure URL.")
