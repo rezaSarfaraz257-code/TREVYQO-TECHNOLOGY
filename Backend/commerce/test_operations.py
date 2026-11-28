@@ -125,7 +125,7 @@ class CommerceOperationsTests(TestCase):
     def test_audit_command_validates_limits(self):
         with self.assertRaises(CommandError):
             call_command("audit_commerce_state", "--limit", "0")
-        with self.assertRaises(Exception):
+        with self.assertRaises(CommandError):
             call_command("audit_commerce_state", "--stale-minutes", "0")
 
 
