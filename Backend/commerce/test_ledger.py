@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -94,7 +95,7 @@ class FinancialLedgerTests(TestCase):
         )
         self.assertEqual(debit, 2500)
         self.assertEqual(credit, 2500)
-        with self.assertRaises(Exception):
+        with self.assertRaises(ValidationError):
             journal.description = "tampered"
             journal.save()
         entry = LedgerEntry.objects.filter(journal=journal).first()
