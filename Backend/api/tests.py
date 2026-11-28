@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from config.settings import validate_production_security_settings
+from config.settings import parse_allowed_hosts, validate_production_security_settings
 
 from .models import Category, Listing, SellerProfile
 from commerce.models import DigitalAsset
@@ -13,6 +13,16 @@ User = get_user_model()
 
 
 class ProductionSecurityConfigurationTests(TestCase):
+    def test_allowed_hosts_default_is_local_only_in_debug_mode(self):
+        self.assertEqual(parse_allowed_hosts(None, debug=True), ["localhost", "127.0.0.1"])
+        self.assertEqual(parse_allowed_hosts(None, debug=False), [])
+
+    def test_allowed_hosts_parser_trims_and_discards_empty_entries(self):
+        self.assertEqual(
+            parse_allowed_hosts(" api.example.com, , www.example.com ", debug=False),
+            ["api.example.com", "www.example.com"],
+        )
+
     def test_debug_mode_allows_local_development_configuration(self):
         validate_production_security_settings(
             debug=True,
