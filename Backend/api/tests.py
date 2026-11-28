@@ -60,7 +60,7 @@ class IdentityAndMarketplaceTests(TestCase):
     def test_login_issues_jwt_and_me_requires_authentication(self):
         self.create_user("login@example.com")
         response = self.client.post("/api/v1/auth/token/", {
-            "username": "login@example.com",
+            "email": "login@example.com",
             "password": "Safe-Unique-Password-91!",
         }, format="json")
         self.assertEqual(response.status_code, 200)
@@ -75,7 +75,7 @@ class IdentityAndMarketplaceTests(TestCase):
     def test_refresh_token_rotation_blacklists_the_previous_token(self):
         self.create_user("rotation@example.com")
         pair = self.client.post("/api/v1/auth/token/", {
-            "username": "rotation@example.com",
+            "email": "rotation@example.com",
             "password": "Safe-Unique-Password-91!",
         }, format="json")
         self.assertEqual(pair.status_code, 200)
