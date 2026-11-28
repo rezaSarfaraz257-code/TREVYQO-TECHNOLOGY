@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import call_command\nfrom django.core.management.base import CommandError
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -111,7 +111,7 @@ class CommerceOperationsTests(TestCase):
             storage.path("listing-assets/private.zip")
 
     def test_audit_command_validates_limits(self):
-        with self.assertRaises(Exception):
+        with self.assertRaises(CommandError):
             call_command("audit_commerce_state", "--limit", "0")
         with self.assertRaises(Exception):
             call_command("audit_commerce_state", "--stale-minutes", "0")
