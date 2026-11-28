@@ -145,7 +145,7 @@ class OrderAssetDownloadView(APIView):
                 Order.objects.select_for_update(),
                 id=order_id,
                 buyer=request.user,
-                status=Order.Status.PAID,
+                status__in=[Order.Status.PAID, Order.Status.FULFILLED],
             )
             if order.item_kind != Listing.Kind.DIGITAL_PRODUCT:
                 return Response(
