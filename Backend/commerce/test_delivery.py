@@ -23,9 +23,9 @@ class DigitalDeliveryTests(TestCase):
         self.client = APIClient()
         self.temp_dir = tempfile.TemporaryDirectory()
         self.storage = DigitalAsset._meta.get_field("file").storage
-        self.original_location = self.storage._location
-        self.storage._location = self.temp_dir.name
-        self.storage.__dict__.pop("location", None)
+        self.original_location = self.storage._backend._location
+        self.storage._backend._location = self.temp_dir.name
+        self.storage._backend.__dict__.pop("location", None)
 
         self.category = Category.objects.create(name="Delivery", slug="delivery")
         self.seller_user = User.objects.create_user(
@@ -51,8 +51,8 @@ class DigitalDeliveryTests(TestCase):
         )
 
     def tearDown(self):
-        self.storage._location = self.original_location
-        self.storage.__dict__.pop("location", None)
+        self.storage._backend._location = self.original_location
+        self.storage._backend.__dict__.pop("location", None)
         self.temp_dir.cleanup()
 
     def upload(self, filename="bundle.zip", content=b"safe test payload"):
