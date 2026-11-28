@@ -141,6 +141,13 @@ class ListingViewSet(viewsets.ModelViewSet):
                 {"detail": "Only draft or rejected listings can be submitted."},
                 status=status.HTTP_409_CONFLICT,
             )
+        if listing.kind == Listing.Kind.DIGITAL_PRODUCT and not listing.digital_assets.filter(
+            is_active=True, scan_status="ready"
+        ).exists():
+            return Response(
+                {"detail": "At least one malware-scanned digital asset is required before review."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         listing.status = Listing.Status.PENDING_REVIEW
         listing.moderation_note = ""
         listing.save(update_fields=["status", "moderation_note", "updated_at"])
