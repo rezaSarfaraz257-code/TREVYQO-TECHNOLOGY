@@ -32,13 +32,11 @@ def install_financial_append_only_guards(apps, schema_editor):
 
     for table in APPEND_ONLY_TABLES:
         quoted_table = quote(table)
-        row_trigger = quote(f"{table}_no_update_delete")
+        trigger_name = quote(f"{table}_no_update_delete")
         schema_editor.execute(
-            f"CREATE TRIGGER {row_trigger} "
+            f"CREATE TRIGGER {trigger_name} "
             f"BEFORE UPDATE OR DELETE ON {quoted_table} "
             f"FOR EACH ROW EXECUTE FUNCTION {function_name}()"
-        )
-        schema_editor.execute(
         )
 
 
@@ -49,13 +47,9 @@ def remove_financial_append_only_guards(apps, schema_editor):
     quote = schema_editor.quote_name
     function_name = quote("commerce_reject_financial_mutation")
     for table in APPEND_ONLY_TABLES:
-        quoted_table = quote(table)
         schema_editor.execute(
             f"DROP TRIGGER IF EXISTS {quote(f'{table}_no_update_delete')} "
-            f"ON {quoted_table}"
-        )
-        schema_editor.execute(
-            f"ON {quoted_table}"
+            f"ON {quote(table)}"
         )
     schema_editor.execute(f"DROP FUNCTION IF EXISTS {function_name}()")
 
