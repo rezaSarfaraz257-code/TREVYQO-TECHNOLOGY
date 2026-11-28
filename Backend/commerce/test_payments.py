@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import httpx
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -26,6 +27,7 @@ User = get_user_model()
 
 class HesabPayPaymentTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient()
         self.category = Category.objects.create(name="Payments", slug="payments")
         self.seller_user = User.objects.create_user(
