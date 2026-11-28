@@ -179,7 +179,10 @@ class CommerceOperationsTests(TestCase):
 
         output = StringIO()
         with (
-            patch.dict("os.environ", {"HESABPAY_SUCCESS_TRANSACTION_STATUS": "1"}),
+            patch.dict("os.environ", {
+                "HESABPAY_SUCCESS_TRANSACTION_STATUS": "1",
+                "HESABPAY_RECEIVED_AMOUNT_MATCH_MODE": "checkout_total",
+            }),
             override_settings(
                 HESABPAY_API_KEY="sandbox-server-key",
                 HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
@@ -279,6 +282,6 @@ class CommerceOperationsTests(TestCase):
         item = json.loads(output.getvalue())["items"][0]
         self.assertEqual(item["decision"], "manual_review_required")
         self.assertFalse(item["receiver_account_verified"])
-        self.assertFalse(item["matches_order_amount_snapshot"])
+        self.assertFalse(item["matches_expected_receiver_amount"])
         attempt.refresh_from_db()
         self.assertEqual(attempt.status, PaymentAttempt.Status.UNKNOWN)
