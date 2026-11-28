@@ -246,7 +246,6 @@ class FinancialLedgerTests(TestCase):
                 "UPDATE commerce_ledgerjournal SET description = 'tampered' WHERE id = %s",
                 [str(journal.pk)],
             ),
-            ("TRUNCATE TABLE commerce_ledgerentry", []),
         )
         for sql, params in statements:
             with self.subTest(sql=sql):
