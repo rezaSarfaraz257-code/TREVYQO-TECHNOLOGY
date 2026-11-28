@@ -20,7 +20,7 @@ function makeIdempotencyKey() {
 
 function getProviderReturnStatus() {
   const params = new URLSearchParams(window.location.search);
-  return params.get("payment_status") ?? params.get("payment") ?? params.get("status");
+  return params.get("payment_status") ?? params.get("payment");
 }
 
 export default function App() {
