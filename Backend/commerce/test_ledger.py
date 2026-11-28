@@ -269,11 +269,14 @@ class FinancialLedgerTests(TestCase):
 
         journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
         entry = LedgerEntry.objects.filter(journal=journal).first()
+        # PostgreSQL rejects truncating a referenced parent table by itself
+        # before a trigger can run. Include its referencing child table so each
+        # assertion exercises the append-only trigger, not the FK restriction.
         statements = (
             "TRUNCATE commerce_paymentevent",
             "TRUNCATE commerce_ledgerentry",
-            "TRUNCATE commerce_ledgerjournal",
-            "TRUNCATE commerce_ledgeraccount",
+            "TRUNCATE commerce_ledgerentry, commerce_ledgerjournal",
+            "TRUNCATE commerce_ledgerentry, commerce_ledgeraccount",
             "TRUNCATE commerce_refundreviewevent",
         )
         for sql in statements:
