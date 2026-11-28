@@ -99,7 +99,11 @@ function saveTokens(tokens: { access: string; refresh: string }) {
   localStorage.setItem(REFRESH_KEY, tokens.refresh);
 }
 
-async function refreshAccessToken(): Promise<string | null> {
+let refreshInFlight: Promise<string | null> | null = null;
+
+function refreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
   const refresh = localStorage.getItem(REFRESH_KEY);
   if (!refresh) return null;
   const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
@@ -119,6 +123,8 @@ async function refreshAccessToken(): Promise<string | null> {
   localStorage.setItem(ACCESS_KEY, payload.access);
   if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
   return payload.access;
+  })();
+  return refreshInFlight.finally(() => { refreshInFlight = null; });
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
