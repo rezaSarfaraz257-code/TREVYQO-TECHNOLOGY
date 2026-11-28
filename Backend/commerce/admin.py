@@ -23,3 +23,47 @@ class OrderAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+
+from .models import AssetDownload, DigitalAsset
+
+
+@admin.register(DigitalAsset)
+class DigitalAssetAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "original_filename", "listing", "size_bytes", "scan_status",
+        "is_active", "created_at",
+    )
+    list_filter = ("scan_status", "is_active")
+    search_fields = ("id", "original_filename", "listing__title", "sha256")
+    readonly_fields = (
+        "id", "listing", "uploaded_by", "file", "original_filename", "size_bytes",
+        "sha256", "scan_status", "is_active", "created_at",
+    )
+    actions = ()
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(AssetDownload)
+class AssetDownloadAdmin(admin.ModelAdmin):
+    list_display = ("id", "order", "asset", "buyer", "downloaded_at")
+    readonly_fields = ("id", "order", "asset", "buyer", "downloaded_at")
+    list_filter = ("downloaded_at",)
+    actions = ()
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
