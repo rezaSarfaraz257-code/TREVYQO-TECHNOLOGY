@@ -409,6 +409,43 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_duplicate_transaction_cannot_change_failure_stage(self, verify):
+        attempt = self.create_attempt()
+        merchant_transfer = {
+            "success": False,
+            "user_id": str(attempt.id),
+            "transaction_id": "txn-hesab-001",
+            "session_id": attempt.provider_session_id,
+            "failure_stage": "merchant_transfer",
+            "reason": "awaiting_merchant_transfer",
+            "signature": "verified-signature",
+            "timestamp": "1764350001",
+        }
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            merchant_transfer,
+            format="json",
+        )
+        conflicting = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                **merchant_transfer,
+                "failure_stage": "customer_payment",
+                "timestamp": "1764350002",
+            },
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflicting.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_integrity_race_rejects_conflicting_duplicate_webhook_event(self, verify):
         attempt = self.create_attempt()
         duplicate = SimpleNamespace(
