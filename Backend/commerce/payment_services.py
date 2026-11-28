@@ -318,6 +318,8 @@ def process_hesabpay_webhook(payload):
                 failure_stage = str(payload.get("failure_stage") or "")[:64]
                 if order.status == Order.Status.PAID or attempt.status == PaymentAttempt.Status.SUCCEEDED:
                     result = PaymentEvent.ProcessingResult.IGNORED
+                elif attempt.status == PaymentAttempt.Status.REVIEW_REQUIRED:
+                    result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
                 elif failure_stage == "merchant_transfer":
                     attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
                     attempt.failure_code = "merchant_transfer_requires_reconciliation"
