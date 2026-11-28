@@ -10,7 +10,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import Order, PaymentAttempt, PaymentEvent
-from .ledger_services import post_hesabpay_order_payment
+from .ledger_services import LedgerPostingError, post_hesabpay_order_payment
 from .providers.hesabpay import (
     HesabPayConfigurationError,
     HesabPayError,
@@ -353,6 +353,10 @@ def process_hesabpay_webhook(payload):
             )
     except PaymentAttempt.DoesNotExist as exc:
         raise InvalidWebhook("Payment attempt was not found.") from exc
+    except LedgerPostingError as exc:
+        raise PaymentUnavailable(
+            "Verified payment could not be committed to the financial ledger; provider retry is required."
+        ) from exc
     except IntegrityError:
         # A concurrent delivery of the same provider transaction is an acknowledged replay.
         return {"success": True, "duplicate": True}
