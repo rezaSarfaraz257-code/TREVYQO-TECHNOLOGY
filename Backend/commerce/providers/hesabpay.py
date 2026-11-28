@@ -106,13 +106,22 @@ def _validated_return_url(value):
         raise HesabPayConfigurationError("HesabPay redirect URL is invalid.")
     parsed = urlsplit(value)
     allowed_schemes = {"https"} if settings.HESABPAY_ENVIRONMENT == "production" else {"https", "http"}
+    host = (parsed.hostname or "").lower()
     if (
         parsed.scheme not in allowed_schemes
-        or not parsed.hostname
+        or not host
         or parsed.username
         or parsed.password
     ):
         raise HesabPayConfigurationError("HesabPay redirect URL must use a valid secure URL.")
+    if settings.HESABPAY_ENVIRONMENT == "production":
+        verified_domain = getattr(settings, "HESABPAY_VERIFIED_DOMAIN", "").strip().lower()
+        if not verified_domain or not (
+            host == verified_domain or host.endswith("." + verified_domain)
+        ):
+            raise HesabPayConfigurationError(
+                "Production redirect host must match the HesabPay-verified merchant domain."
+            )
     return value
 
 
