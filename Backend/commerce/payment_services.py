@@ -170,17 +170,26 @@ def start_hesabpay_attempt(order_id, buyer, idempotency_key):
 
     with transaction.atomic():
         saved = PaymentAttempt.objects.select_for_update().get(pk=attempt.id)
-        saved.status = PaymentAttempt.Status.PENDING
-        saved.provider_session_id = session.session_id
+
+        # A provider webhook can arrive before the create-session HTTP response
+        # reaches this process. Never let the slower checkout response downgrade
+        # a terminal/reconciliation state written by that verified webhook.
+        if saved.provider_session_id and saved.provider_session_id != session.session_id:
+            raise PaymentUnavailable(
+                "HesabPay returned a session reference that conflicts with the verified callback."
+            )
+
+        fields = ["checkout_url", "expires_at", "updated_at"]
         saved.checkout_url = session.checkout_url
         saved.expires_at = session.expires_at
-        saved.failure_code = ""
-        saved.save(
-            update_fields=[
-                "status", "provider_session_id", "checkout_url",
-                "expires_at", "failure_code", "updated_at",
-            ]
-        )
+        if not saved.provider_session_id:
+            saved.provider_session_id = session.session_id
+            fields.append("provider_session_id")
+        if saved.status == PaymentAttempt.Status.INITIALIZING:
+            saved.status = PaymentAttempt.Status.PENDING
+            saved.failure_code = ""
+            fields.extend(["status", "failure_code"])
+        saved.save(update_fields=fields)
     return saved, True
 
 
