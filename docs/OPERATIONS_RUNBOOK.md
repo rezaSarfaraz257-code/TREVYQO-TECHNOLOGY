@@ -205,6 +205,10 @@ pg_restore --no-password --exit-on-error --no-owner --no-acl \
 # The password remains in PGPASSFILE; libpq uses it for this URL.
 # This URL points only to the isolated restore database.
 export DATABASE_URL="postgresql://${PGUSER}@${PGHOST}:${PGPORT}/${RESTORE_DATABASE_NAME}"
+
+# Run offline management checks only. DEBUG selects local non-S3 storage defaults;
+# do not start a web server or use this environment for a deployed service.
+export DJANGO_DEBUG="true"
 cd Backend
 
 python manage.py check
