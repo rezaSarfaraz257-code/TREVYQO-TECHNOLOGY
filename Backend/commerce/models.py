@@ -2,6 +2,7 @@ import hashlib
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from .assets import private_asset_upload_path
@@ -336,6 +337,14 @@ class LedgerJournal(models.Model):
         ]
         indexes = [models.Index(fields=["currency", "created_at"], name="ledger_journal_ccy_date_idx")]
 
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger journals are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger journals cannot be deleted.")
+
     def __str__(self):
         return f"Ledger journal {self.id} ({self.provider_transaction_id})"
 
@@ -368,6 +377,14 @@ class LedgerEntry(models.Model):
             ),
         ]
         indexes = [models.Index(fields=["account", "created_at"], name="ledger_entry_account_date_idx")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger entries are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger entries cannot be deleted.")
 
     def __str__(self):
         return f"{self.side} {self.amount_minor_units} {self.account.currency}"
