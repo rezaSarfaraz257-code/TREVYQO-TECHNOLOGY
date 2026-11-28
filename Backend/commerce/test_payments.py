@@ -310,6 +310,25 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(verify.call_count, 2)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_success_webhook_ignores_failure_stage_and_duplicate_remains_idempotent(self, verify):
+        attempt = self.create_attempt()
+        payload = {
+            **self.success_payload(attempt),
+            "failure_stage": "provider_noise_not_applicable_to_success",
+        }
+        first = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+        second = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertTrue(second.data["duplicate"])
+        event = PaymentEvent.objects.get(attempt=attempt)
+        self.assertEqual(event.event_type, "payment_success")
+        self.assertEqual(event.failure_stage, "")
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_ledger_posting_failure_rolls_back_paid_transition_and_returns_retryable_error(self, verify):
         attempt = self.create_attempt()
         with self.settings(TREVYQO_PLATFORM_FEE_BPS=10000):
