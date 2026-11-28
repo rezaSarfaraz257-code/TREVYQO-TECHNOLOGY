@@ -17,6 +17,8 @@ jobs:
   backend:
     name: Backend tests and Django checks
     runs-on: ubuntu-latest
+    env:
+      DJANGO_DEBUG: "true"
     defaults:
       run:
         working-directory: Backend
