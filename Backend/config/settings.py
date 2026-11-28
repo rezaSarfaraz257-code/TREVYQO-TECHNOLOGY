@@ -94,6 +94,20 @@ PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "privat
 if PRIVATE_MEDIA_ROOT == STATIC_ROOT or PRIVATE_MEDIA_ROOT in STATIC_ROOT.parents or STATIC_ROOT in PRIVATE_MEDIA_ROOT.parents:
     raise RuntimeError("PRIVATE_MEDIA_ROOT must be isolated from STATIC_ROOT.")
 CLAMDSCAN_BINARY = os.getenv("CLAMDSCAN_BINARY", "clamdscan")
+CLAMAV_SCAN_TIMEOUT_SECONDS = int(os.getenv("CLAMAV_SCAN_TIMEOUT_SECONDS", "60"))
+PRIVATE_ASSET_STORAGE_BACKEND = os.getenv(
+    "PRIVATE_ASSET_STORAGE_BACKEND", "filesystem" if DEBUG else "s3"
+).strip().lower()
+PRIVATE_ASSET_STORAGE_BUCKET = os.getenv("PRIVATE_ASSET_STORAGE_BUCKET", "").strip()
+PRIVATE_ASSET_STORAGE_REGION = os.getenv("PRIVATE_ASSET_STORAGE_REGION", "").strip()
+PRIVATE_ASSET_STORAGE_ENDPOINT_URL = os.getenv("PRIVATE_ASSET_STORAGE_ENDPOINT_URL", "").strip()
+PRIVATE_ASSET_STORAGE_PATH_STYLE = env_bool("PRIVATE_ASSET_STORAGE_PATH_STYLE", False)
+if PRIVATE_ASSET_STORAGE_BACKEND not in {"filesystem", "s3"}:
+    raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem or s3.")
+if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND != "s3":
+    raise RuntimeError("Production requires durable private S3-compatible asset storage.")
+if PRIVATE_ASSET_STORAGE_BACKEND == "s3" and not PRIVATE_ASSET_STORAGE_BUCKET:
+    raise RuntimeError("PRIVATE_ASSET_STORAGE_BUCKET is required for S3 asset storage.")
 
 HESABPAY_ENVIRONMENT = os.getenv("HESABPAY_ENVIRONMENT", "sandbox").strip().lower()
 if HESABPAY_ENVIRONMENT not in {"sandbox", "production"}:
