@@ -137,6 +137,8 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "120/hour",
         "user": "1200/hour",
+        "payment_checkout": "10/hour",
+        "payment_webhook": "300/hour",
     },
 }
 
