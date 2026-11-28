@@ -10,6 +10,11 @@ class SellerProfileAdmin(admin.ModelAdmin):
     list_filter = ("is_approved",)
     search_fields = ("display_name", "user__email")
     readonly_fields = ("created_at", "updated_at")
+    actions = ("approve_sellers",)
+
+    @admin.action(description="Approve selected seller profiles")
+    def approve_sellers(self, request, queryset):
+        queryset.update(is_approved=True)
 
 
 @admin.register(Category)
@@ -30,7 +35,10 @@ class ListingAdmin(admin.ModelAdmin):
 
     @admin.action(description="Approve selected listings for publication")
     def approve_selected(self, request, queryset):
-        queryset.filter(status=Listing.Status.PENDING_REVIEW).update(
+        queryset.filter(
+            status=Listing.Status.PENDING_REVIEW,
+            seller__is_approved=True,
+        ).update(
             status=Listing.Status.PUBLISHED,
             published_at=timezone.now(),
             moderation_note="",
