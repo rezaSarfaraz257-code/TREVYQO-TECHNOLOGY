@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
-  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders,
+  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getSellerOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   updateSellerProfile, uploadListingAsset,
 } from "./api";
@@ -355,6 +355,24 @@ function SellerStudio({
 }) {
   const [busy, setBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
+  const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
+  const [ordersBusy, setOrdersBusy] = useState(false);
+
+  const refreshSellerOrders = useCallback(async () => {
+    setOrdersBusy(true);
+    try {
+      const result = await getSellerOrders();
+      setSellerOrders(result.results);
+    } catch (reason) {
+      onNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setOrdersBusy(false);
+    }
+  }, [onNotice]);
+
+  useEffect(() => {
+    void refreshSellerOrders();
+  }, [refreshSellerOrders]);
 
   useEffect(() => {
     listings.filter((listing) => listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected"))
@@ -450,6 +468,13 @@ function SellerStudio({
           <button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>
           <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
         </form>
+      </div>
+      <div className="seller-offers">
+        <div className="section-heading"><h3>Orders received</h3><button className="secondary-button" onClick={() => void refreshSellerOrders()} disabled={ordersBusy}>{ordersBusy ? "Refreshing…" : "Refresh orders"}</button></div>
+        {sellerOrders.length === 0 ? <div className="empty-state">No customer orders received yet.</div> : sellerOrders.map((order) => <article className="seller-offer" key={order.id}>
+          <div className="seller-offer-head"><div><strong>{order.item_title}</strong><span className="muted">Order {order.id.slice(0, 8)} · {new Date(order.created_at).toLocaleString()}</span></div><span className="status-pill">{order.status.replaceAll("_", " ")}</span></div>
+          <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{order.item_kind.replaceAll("_", " ")}</span></div>
+        </article>)}
       </div>
       <div className="seller-offers"><h3>Your offers</h3>{listings.length === 0 ? <div className="empty-state">No seller offers found.</div> : listings.map((listing) => <article className="seller-offer" key={listing.id}>
         <div className="seller-offer-head"><div><strong>{listing.title}</strong><span className="muted">{formatPrice(listing.price_minor_units, listing.currency)} · {listing.kind.replaceAll("_", " ")}</span></div><span className="status-pill">{listing.status.replaceAll("_", " ")}</span></div>
