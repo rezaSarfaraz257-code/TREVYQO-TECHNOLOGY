@@ -373,10 +373,14 @@ def process_hesabpay_webhook(payload):
 
             if event_type == "payment_success":
                 has_existing_transaction = bool(attempt.provider_transaction_id)
-                if order.status == Order.Status.AWAITING_PAYMENT and attempt.status not in {
-                    PaymentAttempt.Status.SUCCEEDED,
-                    PaymentAttempt.Status.REVIEW_REQUIRED,
-                }:
+                if (
+                    order.status == Order.Status.AWAITING_PAYMENT
+                    and not has_existing_transaction
+                    and attempt.status not in {
+                        PaymentAttempt.Status.SUCCEEDED,
+                        PaymentAttempt.Status.REVIEW_REQUIRED,
+                    }
+                ):
                     attempt.status = PaymentAttempt.Status.SUCCEEDED
                     attempt.provider_transaction_id = transaction_id
                     attempt.failure_code = ""
@@ -389,9 +393,23 @@ def process_hesabpay_webhook(payload):
                     # Keep the original identity immutable: changing it could
                     # detach a ledger journal or review record from its evidence.
                     logger.error(
-                        "HesabPay reported a second successful transaction for settled attempt %s.",
+                        "HesabPay reported a distinct successful transaction for attempt %s with an existing provider transaction.",
                         attempt.id,
                     )
+                    if attempt.status not in {
+                        PaymentAttempt.Status.SUCCEEDED,
+                        PaymentAttempt.Status.REVIEW_REQUIRED,
+                    }:
+                        # A persisted provider transaction on a non-terminal
+                        # attempt is inconsistent evidence. Freeze the attempt
+                        # for reconciliation without replacing its original ID.
+                        attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
+                        attempt.failure_code = "existing_transaction_requires_reconciliation"
+                        attempt.save(
+                            update_fields=[
+                                "status", "provider_session_id", "failure_code", "updated_at"
+                            ]
+                        )
                     result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
                 else:
                     attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
