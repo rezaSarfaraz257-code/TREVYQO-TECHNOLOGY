@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, override_settings
+from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -220,3 +222,42 @@ class FinancialLedgerTests(TestCase):
 
         self.assertEqual(LedgerJournal.objects.count(), 1)
         self.assertEqual(LedgerEntry.objects.filter(journal=journal).count(), 1)
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_mutation_and_truncate_of_posted_ledger(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
+            journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        account = entry.account
+
+        statements = (
+            (
+                "UPDATE commerce_ledgerentry SET amount_minor_units = 1 WHERE id = %s",
+                [str(entry.pk)],
+            ),
+            (
+                "UPDATE commerce_ledgeraccount SET currency = 'USD' WHERE id = %s",
+                [str(account.pk)],
+            ),
+            (
+                "UPDATE commerce_ledgerjournal SET description = 'tampered' WHERE id = %s",
+                [str(journal.pk)],
+            ),
+            ("TRUNCATE TABLE commerce_ledgerentry", []),
+        )
+        for sql, params in statements:
+            with self.subTest(sql=sql):
+                with self.assertRaises(DatabaseError):
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(sql, params)
+
+        entry.refresh_from_db()
+        account.refresh_from_db()
+        journal.refresh_from_db()
+        self.assertGreater(entry.amount_minor_units, 0)
+        self.assertEqual(account.currency, "AFN")
+        self.assertNotEqual(journal.description, "tampered")
