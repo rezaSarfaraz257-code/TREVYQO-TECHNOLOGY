@@ -333,6 +333,20 @@ class HesabPayPaymentTests(TestCase):
         args, kwargs = request.call_args
         self.assertEqual(args[1], "https://api-sandbox.hesab.com/api/v1/hesab/webhooks/verify-signature")
         self.assertEqual(kwargs["json"], {"signature": "sig", "timestamp": "1764350000"})
+        self.assertIs(kwargs["follow_redirects"], False)
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_signature_verification_rejects_redirect_even_with_success_json(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=302, json=lambda: {"success": True}
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+        ):
+            with self.assertRaises(HesabPayProtocolError):
+                verify_webhook_signature("sig", "1764350000")
+        self.assertIs(request.call_args.kwargs["follow_redirects"], False)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_signed_validation_challenge_never_changes_an_order(self, verify):
