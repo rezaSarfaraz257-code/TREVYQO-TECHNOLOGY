@@ -108,6 +108,11 @@ if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND != "s3":
     raise RuntimeError("Production requires durable private S3-compatible asset storage.")
 if PRIVATE_ASSET_STORAGE_BACKEND == "s3" and not PRIVATE_ASSET_STORAGE_BUCKET:
     raise RuntimeError("PRIVATE_ASSET_STORAGE_BUCKET is required for S3 asset storage.")
+if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND == "s3":
+    if not PRIVATE_ASSET_STORAGE_REGION and not PRIVATE_ASSET_STORAGE_ENDPOINT_URL:
+        raise RuntimeError("PRIVATE_ASSET_STORAGE_REGION is required for AWS S3.")
+    if PRIVATE_ASSET_STORAGE_ENDPOINT_URL and not PRIVATE_ASSET_STORAGE_ENDPOINT_URL.startswith("https://"):
+        raise RuntimeError("Production S3-compatible storage endpoints must use HTTPS.")
 
 HESABPAY_ENVIRONMENT = os.getenv("HESABPAY_ENVIRONMENT", "sandbox").strip().lower()
 if HESABPAY_ENVIRONMENT not in {"sandbox", "production"}:
