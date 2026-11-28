@@ -1,5 +1,6 @@
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest import skipUnless
 from unittest.mock import patch
 
 import httpx
@@ -8,7 +9,6 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase
-from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
