@@ -261,3 +261,26 @@ class FinancialLedgerTests(TestCase):
         self.assertGreater(entry.amount_minor_units, 0)
         self.assertEqual(account.currency, "AFN")
         self.assertNotEqual(journal.description, "tampered")
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_truncate_of_financial_audit_and_ledger_tables(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        statements = (
+            "TRUNCATE commerce_ledgerentry",
+            "TRUNCATE commerce_ledgerjournal",
+            "TRUNCATE commerce_ledgeraccount",
+        )
+        for sql in statements:
+            with self.subTest(sql=sql):
+                with self.assertRaises(DatabaseError):
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(sql)
+
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertGreater(LedgerEntry.objects.filter(journal=journal).count(), 0)
+        self.assertTrue(LedgerAccount.objects.filter(pk=entry.account_id).exists())
