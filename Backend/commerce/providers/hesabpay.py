@@ -87,21 +87,27 @@ def _request(method, path, payload=None):
             headers=headers,
             json=payload,
             timeout=getattr(settings, "HESABPAY_TIMEOUT_SECONDS", 10),
+            # Never follow provider redirects with the merchant API key attached.
+            follow_redirects=False,
         )
     except httpx.RequestError as exc:
         raise HesabPayUnavailable("HesabPay did not return a confirmed response.") from exc
 
-    try:
-        data = response.json()
-    except ValueError as exc:
-        if response.status_code >= 500:
-            raise HesabPayUnavailable("HesabPay returned an unavailable response.") from exc
-        raise HesabPayProtocolError("HesabPay returned an invalid response.") from exc
-
+    # Only a direct 2xx response can carry a trusted provider result. In
+    # particular, a redirect body containing {"success": true} must never
+    # satisfy webhook signature verification.
     if response.status_code >= 500:
         raise HesabPayUnavailable("HesabPay is temporarily unavailable.")
     if response.status_code >= 400:
         raise HesabPayRejected("HesabPay rejected the request.")
+    if not 200 <= response.status_code < 300:
+        raise HesabPayProtocolError("HesabPay returned an unexpected redirect or status.")
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HesabPayProtocolError("HesabPay returned an invalid response.") from exc
+
     if not isinstance(data, dict):
         raise HesabPayProtocolError("HesabPay returned an unexpected response.")
     return data
