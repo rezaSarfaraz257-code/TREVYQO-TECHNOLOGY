@@ -278,10 +278,25 @@ def process_hesabpay_webhook(payload):
     digest = _payload_digest(payload)
     try:
         with transaction.atomic():
-            attempt = PaymentAttempt.objects.select_for_update().select_related("order").get(
+            # Match checkout's lock order (Order -> PaymentAttempt). The initial
+            # lookup is deliberately non-locking; both rows are then locked in
+            # the same order used by start_hesabpay_attempt to avoid deadlocks.
+            attempt_order_id = (
+                PaymentAttempt.objects.filter(
+                    id=reference, provider=PaymentAttempt.Provider.HESABPAY
+                )
+                .values_list("order_id", flat=True)
+                .first()
+            )
+            if attempt_order_id is None:
+                raise PaymentAttempt.DoesNotExist
+
+            order = Order.objects.select_for_update().get(pk=attempt_order_id)
+            attempt = PaymentAttempt.objects.select_for_update().get(
                 id=reference, provider=PaymentAttempt.Provider.HESABPAY
             )
-            order = Order.objects.select_for_update().get(pk=attempt.order_id)
+            if attempt.order_id != order.pk:
+                raise InvalidWebhook("Payment attempt order changed during webhook processing.")
 
             if session_id and attempt.provider_session_id and session_id != attempt.provider_session_id:
                 raise InvalidWebhook("Webhook session does not match the stored payment attempt.")
