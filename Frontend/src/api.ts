@@ -211,6 +211,10 @@ export function getOrders() {
   return request<Page<Order>>("/orders/?role=buyer");
 }
 
+export function getSellerOrders() {
+  return request<Page<Order>>("/orders/?role=seller");
+}
+
 export function createOrder(listingId: number, idempotencyKey: string) {
   return request<Order>("/orders/", {
     method: "POST",
