@@ -52,12 +52,63 @@ def post_hesabpay_order_payment(order, attempt):
     existing = LedgerJournal.objects.filter(order=order).first()
     if existing:
         if (
-            existing.payment_attempt_id == attempt.id
-            and existing.provider_transaction_id == attempt.provider_transaction_id
-            and existing.gross_minor_units == attempt.amount_minor_units
+            existing.payment_attempt_id != attempt.id
+            or existing.provider_transaction_id != attempt.provider_transaction_id
+            or existing.gross_minor_units != attempt.amount_minor_units
+            or existing.platform_fee_minor_units + existing.seller_net_minor_units
+            != existing.gross_minor_units
+            or existing.currency != order.currency
+            or existing.source != LedgerJournal.Source.HESABPAY_PAYMENT
         ):
-            return existing, False
-        raise LedgerPostingError("This order already has a conflicting ledger journal.")
+            raise LedgerPostingError("This order already has a conflicting ledger journal.")
+
+        # Idempotency must not turn a partial or corrupted journal into a success.
+        # Reconcile every persisted entry against the immutable journal snapshot.
+        expected = {
+            (
+                LedgerAccount.AccountType.PROVIDER_CLEARING,
+                None,
+                LedgerEntry.Side.DEBIT,
+            ): existing.gross_minor_units,
+            (
+                LedgerAccount.AccountType.SELLER_PAYABLE,
+                order.seller_id,
+                LedgerEntry.Side.CREDIT,
+            ): existing.seller_net_minor_units,
+        }
+        if existing.platform_fee_minor_units:
+            expected[
+                (
+                    LedgerAccount.AccountType.PLATFORM_REVENUE,
+                    None,
+                    LedgerEntry.Side.CREDIT,
+                )
+            ] = existing.platform_fee_minor_units
+
+        actual = {}
+        for entry in existing.entries.select_related("account").all():
+            key = (entry.account.account_type, entry.account.seller_id, entry.side)
+            if key in actual:
+                raise LedgerPostingError("Existing ledger journal contains duplicate accounting legs.")
+            if entry.account.currency != existing.currency:
+                raise LedgerPostingError("Existing ledger journal contains a currency mismatch.")
+            actual[key] = entry.amount_minor_units
+
+        if actual != expected:
+            raise LedgerPostingError(
+                "Existing ledger journal is incomplete or inconsistent; reconciliation is required."
+            )
+        debit_total = sum(
+            amount for (_, _, side), amount in actual.items()
+            if side == LedgerEntry.Side.DEBIT
+        )
+        credit_total = sum(
+            amount for (_, _, side), amount in actual.items()
+            if side == LedgerEntry.Side.CREDIT
+        )
+        if debit_total != credit_total or debit_total != existing.gross_minor_units:
+            raise LedgerPostingError("Existing ledger journal is not balanced.")
+        return existing, False
 
     fee_bps = settings.TREVYQO_PLATFORM_FEE_BPS
     if isinstance(fee_bps, bool) or not isinstance(fee_bps, int) or not 0 <= fee_bps <= 10000:
