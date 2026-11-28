@@ -382,19 +382,36 @@ def process_hesabpay_webhook(payload):
                     order.status = Order.Status.PAID
                     order.save(update_fields=["status", "updated_at"])
                     result = PaymentEvent.ProcessingResult.ACCEPTED
+                elif attempt.status == PaymentAttempt.Status.SUCCEEDED:
+                    # A second, distinct provider transaction on an already
+                    # settled attempt is an additional-payment exception. Keep
+                    # the original successful transaction immutable: changing
+                    # it would detach the ledger journal from its source proof.
+                    logger.error(
+                        "HesabPay reported a second successful transaction for settled attempt %s.",
+                        attempt.id,
+                    )
+                    result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
                 else:
                     attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
                     attempt.provider_transaction_id = transaction_id
                     attempt.failure_code = "payment_received_order_not_payable"
                     result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
-                attempt.save(
-                    update_fields=[
-                        "status", "provider_transaction_id", "provider_session_id",
-                        "failure_code", "updated_at"
-                    ]
-                )
                 if result == PaymentEvent.ProcessingResult.ACCEPTED:
+                    attempt.save(
+                        update_fields=[
+                            "status", "provider_transaction_id", "provider_session_id",
+                            "failure_code", "updated_at"
+                        ]
+                    )
                     post_hesabpay_order_payment(order, attempt)
+                elif attempt.status != PaymentAttempt.Status.SUCCEEDED:
+                    attempt.save(
+                        update_fields=[
+                            "status", "provider_transaction_id", "provider_session_id",
+                            "failure_code", "updated_at"
+                        ]
+                    )
             else:
                 failure_stage = (
                     str(payload.get("failure_stage") or "")[:64]
