@@ -173,6 +173,16 @@ class RefundWorkflowTests(TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_refund_request_facts_cannot_be_edited_or_deleted(self):
+        self.client.force_authenticate(user=self.buyer)
+        response = self.request_refund()
+        refund = RefundRequest.objects.get(pk=response.data["id"])
+        refund.reason = "tampered reason"
+        with self.assertRaises(ValidationError):
+            refund.save()
+        with self.assertRaises(ValidationError):
+            refund.delete()
+
     def test_review_event_is_append_only_and_second_decision_is_rejected(self):
         self.client.force_authenticate(user=self.buyer)
         requested = self.request_refund()
