@@ -241,6 +241,14 @@ class PaymentEvent(models.Model):
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Payment events are immutable audit records.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Payment events cannot be deleted.")
+
     def __str__(self):
         return f"{self.provider} {self.event_type} ({self.processing_result})"
 
