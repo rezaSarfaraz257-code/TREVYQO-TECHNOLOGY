@@ -6,8 +6,9 @@ import httpx
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase
+from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -690,3 +691,26 @@ class HesabPayPaymentTests(TestCase):
         ):
             with self.assertRaises(HesabPayProtocolError):
                 get_transaction_detail("requested-transaction")
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_database_rejects_direct_payment_event_mutation(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = PaymentEvent.objects.get(attempt=attempt)
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentevent SET event_type = %s WHERE id = %s",
+                        ["payment_failure", str(event.pk)],
+                    )
+        event.refresh_from_db()
+        self.assertEqual(event.event_type, "payment_success")
