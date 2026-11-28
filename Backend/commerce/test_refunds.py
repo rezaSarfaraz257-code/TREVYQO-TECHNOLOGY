@@ -1,0 +1,197 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from api.models import Category, Listing, SellerProfile
+from commerce.ledger_services import post_hesabpay_order_payment
+from commerce.models import (
+    LedgerEntry,
+    LedgerJournal,
+    Order,
+    PaymentAttempt,
+    RefundRequest,
+    RefundReviewEvent,
+)
+
+User = get_user_model()
+
+
+class RefundWorkflowTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.category = Category.objects.create(name="Refunds", slug="refunds")
+        self.seller_user = User.objects.create_user(
+            username="refund-seller@example.com",
+            email="refund-seller@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.seller = SellerProfile.objects.create(
+            user=self.seller_user, display_name="Refund Seller", is_approved=True
+        )
+        self.buyer = User.objects.create_user(
+            username="refund-buyer@example.com",
+            email="refund-buyer@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.other_buyer = User.objects.create_user(
+            username="refund-other@example.com",
+            email="refund-other@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.staff = User.objects.create_user(
+            username="refund-staff@example.com",
+            email="refund-staff@example.com",
+            password="Safe-Unique-Password-91!",
+            is_staff=True,
+        )
+        self.listing = Listing.objects.create(
+            seller=self.seller,
+            category=self.category,
+            title="Refundable digital product",
+            summary="A refund workflow test product.",
+            description="A product used to validate refund request safety.",
+            kind=Listing.Kind.DIGITAL_PRODUCT,
+            price_minor_units=2500,
+            currency="AFN",
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        self.order = Order.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=self.listing,
+            item_title=self.listing.title,
+            item_kind=self.listing.kind,
+            unit_price_minor_units=2500,
+            quantity=1,
+            currency="AFN",
+            idempotency_key="refund-order-0001",
+            status=Order.Status.PAID,
+        )
+        self.attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key="refund-payment-0001",
+            amount_minor_units=2500,
+            currency="AFN",
+            provider_transaction_id="refund-provider-txn-001",
+        )
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=0):
+            self.journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+
+    def request_refund(self, client=None, key="refund-idem-0001", reason="Digital item unavailable"):
+        client = client or self.client
+        return client.post(
+            f"/api/v1/orders/{self.order.id}/refunds/",
+            {"reason": reason},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=key,
+        )
+
+    def test_buyer_can_request_full_refund_once_and_retry_is_idempotent(self):
+        self.client.force_authenticate(user=self.buyer)
+        first = self.request_refund()
+        retry = self.request_refund()
+
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(retry.status_code, 200)
+        self.assertEqual(first.data["id"], retry.data["id"])
+        self.assertEqual(first.data["amount_minor_units"], 2500)
+        self.assertEqual(first.data["status"], RefundRequest.Status.REQUESTED)
+        self.assertFalse(first.data["provider_refund_executed"])
+        self.assertEqual(RefundRequest.objects.count(), 1)
+        self.assertEqual(RefundReviewEvent.objects.count(), 0)
+
+    def test_other_buyer_cannot_request_or_read_refund_for_order(self):
+        self.client.force_authenticate(user=self.other_buyer)
+        denied = self.request_refund()
+        self.assertEqual(denied.status_code, 404)
+        hidden = self.client.get(f"/api/v1/orders/{self.order.id}/refunds/")
+        self.assertEqual(hidden.status_code, 404)
+
+    def test_request_requires_successful_payment_ledger_and_paid_order(self):
+        self.client.force_authenticate(user=self.buyer)
+        self.order.status = Order.Status.AWAITING_PAYMENT
+        self.order.save(update_fields=["status"])
+        denied = self.request_refund(key="refund-unpaid-001")
+        self.assertEqual(denied.status_code, 409)
+        self.assertEqual(RefundRequest.objects.count(), 0)
+
+    def test_different_idempotency_key_cannot_create_second_refund(self):
+        self.client.force_authenticate(user=self.buyer)
+        first = self.request_refund()
+        second = self.request_refund(key="refund-idem-0002")
+        self.assertEqual(first.status_code, 201)
+        self.assertEqual(second.status_code, 409)
+        self.assertEqual(RefundRequest.objects.count(), 1)
+
+    def test_staff_approval_is_a_review_only_and_does_not_execute_refund(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund()
+        refund_id = requested.data["id"]
+
+        self.client.force_authenticate(user=self.staff)
+        reviewed = self.client.post(
+            f"/api/v1/staff/refunds/{refund_id}/review/",
+            {"decision": "approved", "note": "Approved for manual provider review."},
+            format="json",
+        )
+        self.assertEqual(reviewed.status_code, 200)
+        self.assertEqual(reviewed.data["status"], RefundRequest.Status.APPROVED)
+        self.assertFalse(reviewed.data["provider_refund_executed"])
+        self.assertEqual(RefundReviewEvent.objects.count(), 1)
+
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerEntry.objects.count(), 2)
+
+    def test_requester_cannot_review_own_refund_even_if_staff(self):
+        self.buyer.is_staff = True
+        self.buyer.save(update_fields=["is_staff"])
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund()
+        response = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(RefundReviewEvent.objects.count(), 0)
+
+    def test_non_staff_cannot_review_refund(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund()
+        self.client.force_authenticate(user=self.seller_user)
+        response = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "rejected"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_refund_request_facts_cannot_be_edited_or_deleted(self):
+        self.client.force_authenticate(user=self.buyer)
+        response = self.request_refund()
+        refund = RefundRequest.objects.get(pk=response.data["id"])
+        refund.reason = "tampered reason"
+        with self.assertRaises(ValidationError):
+            refund.save()
+        with self.assertRaises(ValidationError):
+            refund.delete()
+
+    def test_review_event_is_append_only_and_second_decision_is_rejected(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund()
+        self.client.force_authenticate(user=self.staff)
+        url = f"/api/v1/staff/refunds/{requested.data['id']}/review/"
+        approved = self.client.post(url, {"decision": "approved"}, format="json")
+        repeated = self.client.post(url, {"decision": "rejected"}, format="json")
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(repeated.status_code, 409)
+        event = RefundReviewEvent.objects.get()
+        with self.assertRaises(ValidationError):
+            event.delete()

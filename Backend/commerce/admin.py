@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     AssetDownload, DigitalAsset, LedgerAccount, LedgerEntry, LedgerJournal,
-    Order, PaymentAttempt, PaymentEvent,
+    Order, PaymentAttempt, PaymentEvent, RefundRequest, RefundReviewEvent,
 )
 
 
@@ -176,6 +176,49 @@ class LedgerEntryAdmin(admin.ModelAdmin):
 
     def has_view_permission(self, request, obj=None):
         return request.user.has_perm("commerce.view_ledgerentry")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RefundRequest)
+class RefundRequestAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "order", "requested_by", "amount_minor_units", "currency",
+        "status", "requested_at", "reviewed_at",
+    )
+    list_filter = ("status", "currency", "requested_at")
+    search_fields = ("id", "order__id", "requested_by__email", "reason")
+    readonly_fields = (
+        "id", "order", "payment_attempt", "requested_by", "reviewed_by",
+        "amount_minor_units", "currency", "idempotency_key", "reason", "status",
+        "review_note", "requested_at", "reviewed_at",
+    )
+    actions = ()
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(RefundReviewEvent)
+class RefundReviewEventAdmin(admin.ModelAdmin):
+    list_display = ("id", "refund_request", "actor", "decision", "created_at")
+    list_filter = ("decision", "created_at")
+    search_fields = ("id", "refund_request__id", "actor__email")
+    readonly_fields = ("id", "refund_request", "actor", "decision", "note", "created_at")
+    actions = ()
 
     def has_add_permission(self, request):
         return False
