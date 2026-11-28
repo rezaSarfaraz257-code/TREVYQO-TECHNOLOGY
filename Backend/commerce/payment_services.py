@@ -293,6 +293,9 @@ def process_hesabpay_webhook(payload):
                     logger.error("HesabPay transaction reference was reused across attempts.")
                 return {"success": True, "duplicate": True}
 
+            if session_id and not attempt.provider_session_id:
+                attempt.provider_session_id = session_id
+
             if event_type == "payment_success":
                 if order.status == Order.Status.AWAITING_PAYMENT and attempt.status not in {
                     PaymentAttempt.Status.SUCCEEDED,
@@ -311,7 +314,8 @@ def process_hesabpay_webhook(payload):
                     result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
                 attempt.save(
                     update_fields=[
-                        "status", "provider_transaction_id", "failure_code", "updated_at"
+                        "status", "provider_transaction_id", "provider_session_id",
+                        "failure_code", "updated_at"
                     ]
                 )
             else:
@@ -324,7 +328,7 @@ def process_hesabpay_webhook(payload):
                     attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
                     attempt.failure_code = "merchant_transfer_requires_reconciliation"
                     result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
-                    attempt.save(update_fields=["status", "failure_code", "updated_at"])
+                    attempt.save(update_fields=["status", "provider_session_id", "failure_code", "updated_at"])
                 else:
                     attempt.status = PaymentAttempt.Status.FAILED
                     attempt.failure_code = str(payload.get("reason") or "payment_failed")[:64]
