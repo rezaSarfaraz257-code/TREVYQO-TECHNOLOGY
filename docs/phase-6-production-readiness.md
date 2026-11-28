@@ -46,7 +46,15 @@ python manage.py audit_commerce_state --format json --limit 200
 
 The report includes initializing/unknown/review-required attempts, expired pending sessions, successful attempts whose order is not paid/fulfilled, stale asset scans, and unverified payment-event counts. It never changes payment or asset state.
 
-No automatic transaction lookup endpoint is guessed or called in this phase. Before provider-side reconciliation is automated, the exact authenticated HesabPay transaction-query contract, response semantics, and settlement/failure finality must be confirmed against the merchant's current official API documentation and sandbox. Ambiguous transfers remain in manual review; no new checkout attempt is created until the existing attempt is resolved.
+The official HesabPay transaction-detail endpoint is implemented as a **read-only** lookup: `GET /api/v1/hesab/get/transaction-detail/{transaction_id}`, authenticated with the server-side API key. The transaction ID is URL-encoded and the returned transaction ID must exactly match the requested ID.
+
+Run the operator lookup:
+
+```bash
+python manage.py reconcile_hesabpay_attempts --format json --limit 25
+```
+
+Configure `HESABPAY_MERCHANT_ACCOUNT_NUMBER` to compare the receiving account. The report compares the received amount with the order snapshot as a diagnostic only. HesabPay documents that the received amount can differ because of fees or separate transfers; therefore an amount mismatch is not automatically a failed payment, and an exact match is only a candidate for manual confirmation. Provider `success: true` means a transaction record was found, not that payment succeeded. The command never interprets provider status codes as paid, never updates payment/order state, and never triggers fulfillment. Verified webhooks remain the automated payment-confirmation path. Ambiguous transfers remain in manual review; no new checkout attempt is created until the existing attempt is resolved.
 
 ## CI behavior
 
