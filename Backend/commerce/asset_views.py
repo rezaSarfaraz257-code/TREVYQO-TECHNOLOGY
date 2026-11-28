@@ -103,18 +103,23 @@ class ListingAssetView(APIView):
         )
 
     def delete(self, request, listing_id):
-        listing = self.get_listing(request, listing_id)
-        if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
-            return Response(
-                {"detail": "Assets can only be removed while the listing is a draft or rejected."},
-                status=status.HTTP_409_CONFLICT,
+        with transaction.atomic():
+            listing = get_object_or_404(
+                Listing.objects.select_for_update(),
+                pk=listing_id,
+                seller__user=request.user,
             )
-        asset_id = request.data.get("asset_id")
-        asset = get_object_or_404(
-            DigitalAsset, id=asset_id, listing=listing, is_active=True
-        )
-        asset.is_active = False
-        asset.save(update_fields=["is_active"])
+            if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
+                return Response(
+                    {"detail": "Assets can only be removed while the listing is a draft or rejected."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            asset_id = request.data.get("asset_id")
+            asset = get_object_or_404(
+                DigitalAsset, id=asset_id, listing=listing, is_active=True
+            )
+            asset.is_active = False
+            asset.save(update_fields=["is_active"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
