@@ -120,6 +120,20 @@ class RefundWorkflowTests(TestCase):
         self.assertEqual(denied.status_code, 409)
         self.assertEqual(RefundRequest.objects.count(), 0)
 
+    def test_refund_request_rejects_corrupted_existing_ledger_entries(self):
+        self.client.force_authenticate(user=self.buyer)
+        entry = LedgerEntry.objects.filter(
+            journal=self.journal, side=LedgerEntry.Side.DEBIT
+        ).get()
+        entry.side = LedgerEntry.Side.CREDIT
+        entry.save(update_fields=["side"])
+
+        response = self.request_refund(key="refund-corrupt-ledger-001")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(RefundRequest.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+
     def test_different_idempotency_key_cannot_create_second_refund(self):
         self.client.force_authenticate(user=self.buyer)
         first = self.request_refund()
