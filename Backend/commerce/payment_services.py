@@ -194,9 +194,13 @@ def start_hesabpay_attempt(order_id, buyer, idempotency_key):
 
 
 def _set_attempt_state(attempt_id, state, failure_code):
-    PaymentAttempt.objects.filter(pk=attempt_id).update(
-        status=state, failure_code=failure_code, updated_at=timezone.now()
-    )
+    # A provider timeout/error can race with a verified webhook. Only update an
+    # attempt that is still awaiting the provider response; never overwrite a
+    # terminal or reconciliation state already committed by the webhook.
+    PaymentAttempt.objects.filter(
+        pk=attempt_id,
+        status=PaymentAttempt.Status.INITIALIZING,
+    ).update(status=state, failure_code=failure_code, updated_at=timezone.now())
 
 
 def _amount_to_minor_units(value):
