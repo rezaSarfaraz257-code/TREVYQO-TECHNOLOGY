@@ -14,10 +14,11 @@ Never commit `HESABPAY_API_KEY`, wallet PINs, or other credentials. Configure th
 |---|---|---|
 | `HESABPAY_ENVIRONMENT` | No; defaults to `sandbox` | `sandbox` or `production`; selects a fixed official API host |
 | `HESABPAY_API_KEY` | Yes for checkout and webhook verification | Server-side merchant API key |
+| `HESABPAY_VERIFIED_DOMAIN` | Required in production when redirect URLs are used | Verified merchant hostname, without scheme or path |
 | `HESABPAY_SUCCESS_URL` | Optional | Customer-facing success return URL |
 | `HESABPAY_FAILURE_URL` | Optional | Customer-facing failure return URL |
 
-Sandbox uses `https://api-sandbox.hesab.com`; production uses `https://api.hesab.com`. The backend does not accept an arbitrary API base URL. Production redirect URLs must use HTTPS and must satisfy HesabPay's verified-domain rules. Never put the API key in React/Vite environment variables or browser requests.
+Sandbox uses `https://api-sandbox.hesab.com`; production uses `https://api.hesab.com`. The backend does not accept an arbitrary API base URL. Production redirect URLs must use HTTPS and their hostname must match `HESABPAY_VERIFIED_DOMAIN` or one of its subdomains, in addition to satisfying HesabPay's verified-domain rules. Never put the API key in React/Vite environment variables or browser requests.
 
 ## API
 
