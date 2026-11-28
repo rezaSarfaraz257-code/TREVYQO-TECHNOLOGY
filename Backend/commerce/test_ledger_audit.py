@@ -88,7 +88,6 @@ class FinancialLedgerAuditTests(TestCase):
             email="audit-other-seller@example.com",
             password="Safe-Unique-Password-91!",
         )
-        from api.models import SellerProfile
         other_seller = SellerProfile.objects.create(
             user=other_user, display_name="Other Audit Seller", is_approved=True
         )
