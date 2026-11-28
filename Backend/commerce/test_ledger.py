@@ -101,6 +101,10 @@ class FinancialLedgerTests(TestCase):
         entry = LedgerEntry.objects.filter(journal=journal).first()
         with self.assertRaises(ValidationError):
             entry.delete()
+        account = entry.account
+        with self.assertRaises(ValidationError):
+            account.currency = "USD"
+            account.save()
 
     def test_zero_fee_uses_two_lines_and_keeps_full_seller_payable(self):
         from commerce.ledger_services import post_hesabpay_order_payment
