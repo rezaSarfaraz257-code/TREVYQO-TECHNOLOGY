@@ -10,7 +10,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from api.models import Category, Listing, SellerProfile
-from commerce.models import Order, PaymentAttempt, PaymentEvent
+from commerce.models import LedgerEntry, LedgerJournal, Order, PaymentAttempt, PaymentEvent
 from commerce.payment_services import (
     PaymentConflict,
     start_hesabpay_attempt,
@@ -303,6 +303,8 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
         self.assertEqual(attempt.provider_transaction_id, "txn-hesab-001")
         self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(LedgerEntry.objects.filter(journal__order=self.order).count(), 2)
         self.assertEqual(verify.call_count, 2)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=False)
