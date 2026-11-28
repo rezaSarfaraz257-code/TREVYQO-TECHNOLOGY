@@ -54,7 +54,10 @@ docs/          architecture, decisions, security, product scope
 - **Phase 1 — Core platform:** identity, catalog, seller profiles, product publishing.
 - **Phase 2 — Commerce:** cart/checkout abstraction, orders, payment-provider adapter, delivery.
 - **Phase 3 — Operations:** moderation, audit trail, observability, support workflows.
-- **Phase 4 — Growth:** analytics, localization, seller tools, integrations.\n- **Phase 5 — Commerce experience:** buyer checkout, order library, seller studio, and private digital delivery.\n- **Phase 6 — Production readiness:** durable private object storage, fail-closed malware scanning, payment reconciliation visibility, operational audit commands, and release gates.\n- **Phase 7 — Financial ledger:** append-only double-entry journals for verified payments, seller-payable accounting, platform fee configuration, seller-scoped ledger reporting, and read-only ledger audits. No automated payouts or refunds.
+- **Phase 4 — Growth:** analytics, localization, seller tools, integrations.
+- **Phase 5 — Commerce experience:** buyer checkout, order library, seller studio, and private digital delivery.
+- **Phase 6 — Production readiness:** durable private object storage, fail-closed malware scanning, payment reconciliation visibility, operational audit commands, and release gates.
+- **Phase 7 — Financial ledger:** append-only double-entry journals for verified payments, seller-payable accounting, platform fee configuration, seller-scoped ledger reporting, and read-only ledger audits. No automated payouts or refunds.
 - **Future — TVQ feasibility:** legal assessment, utility specification, threat model, independent security review, and a separate go/no-go decision.
 
 ## Non-negotiable engineering rules
