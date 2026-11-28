@@ -435,6 +435,41 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(verify.call_count, 2)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_second_success_transaction_preserves_settled_attempt_and_ledger_identity(self, verify):
+        attempt = self.create_attempt()
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-original-settlement"),
+            format="json",
+        )
+        second = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-additional-payment"),
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        journal = LedgerJournal.objects.get(order=self.order)
+        events = PaymentEvent.objects.order_by("received_at")
+
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(attempt.provider_transaction_id, "txn-original-settlement")
+        self.assertEqual(journal.provider_transaction_id, "txn-original-settlement")
+        self.assertEqual(events.count(), 2)
+        self.assertEqual(
+            events.last().transaction_id,
+            "txn-additional-payment",
+        )
+        self.assertEqual(
+            events.last().processing_result,
+            PaymentEvent.ProcessingResult.REVIEW_REQUIRED,
+        )
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_success_webhook_ignores_failure_stage_and_duplicate_remains_idempotent(self, verify):
         attempt = self.create_attempt()
         payload = {
