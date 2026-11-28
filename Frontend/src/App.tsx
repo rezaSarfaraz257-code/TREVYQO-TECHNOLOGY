@@ -149,7 +149,8 @@ export default function App() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);\n    setSearchTerm(searchInput.trim());
+    setLoading(true);
+    setSearchTerm(searchInput.trim());
   }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
