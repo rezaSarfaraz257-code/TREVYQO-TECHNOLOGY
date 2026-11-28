@@ -76,3 +76,13 @@ Seller approval and listing publication are separate decisions:
 4. Only published listings from approved sellers and active categories are publicly visible.
 
 This API does not process payments, hold funds, issue tokens, or interact with a blockchain.
+
+
+## Commerce orders
+
+Order creation and order visibility are documented in [COMMERCE.md](./COMMERCE.md).
+
+- `POST /api/v1/orders/` requires an authenticated buyer, a published listing ID, and an `Idempotency-Key` header.
+- `GET /api/v1/orders/` and `GET /api/v1/orders/{uuid}/` are scoped to the authenticated buyer or listing seller.
+- `POST /api/v1/orders/{uuid}/cancel/` is available only to the buyer while the order is awaiting payment.
+- Order responses explicitly represent unpaid order records. No payment endpoint exists in this phase.
