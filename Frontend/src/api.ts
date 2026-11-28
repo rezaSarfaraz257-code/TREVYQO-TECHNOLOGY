@@ -63,7 +63,7 @@ export function formatPrice(minorUnits: number, currency: string) {
       style: "currency",
       currency,
     });
-    const fractionDigits = formatter.resolvedOptions().maximumFractionDigits;
+    const fractionDigits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
     return formatter.format(minorUnits / 10 ** fractionDigits);
   } catch {
     return `${minorUnits} ${currency} (minor units)`;
