@@ -71,7 +71,18 @@ class ListingAssetView(APIView):
             )
 
         with transaction.atomic():
-            current_count = DigitalAsset.objects.select_for_update().filter(
+            listing = Listing.objects.select_for_update().select_related("seller").get(pk=listing.pk)
+            if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
+                return Response(
+                    {"detail": "Assets can only be changed while the listing is a draft or rejected."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if not listing.seller.is_approved:
+                return Response(
+                    {"detail": "Seller approval is required before uploading product assets."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            current_count = DigitalAsset.objects.filter(
                 listing=listing, is_active=True
             ).count()
             if current_count >= MAX_ASSETS_PER_LISTING:
