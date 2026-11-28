@@ -36,6 +36,8 @@ def post_hesabpay_order_payment(order, attempt):
 
     if order.status not in {Order.Status.PAID, Order.Status.FULFILLED}:
         raise LedgerPostingError("Only a paid or fulfilled order can be posted.")
+    if attempt.provider != PaymentAttempt.Provider.HESABPAY:
+        raise LedgerPostingError("Only HesabPay payment attempts are supported by this posting service.")
     if attempt.status != PaymentAttempt.Status.SUCCEEDED:
         raise LedgerPostingError("Only a succeeded payment attempt can be posted.")
     if attempt.order_id != order.id:
