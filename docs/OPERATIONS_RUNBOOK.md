@@ -172,12 +172,11 @@ cd Backend
 
 python manage.py check
 python manage.py migrate --check
-python manage.py check_launch_readiness
 python manage.py audit_commerce_state --format json --limit 1000
 python manage.py audit_financial_ledger --format json --limit 5000
 ```
 
-The readiness command may report failures if the isolated environment does not have S3, ClamAV, or HesabPay sandbox configuration. Record those failures as environment limitations; do not add fake credentials or change the production gate to make the drill appear green.
+Do not run `check_launch_readiness` during a database-only restore drill unless every external integration is deliberately pointed at isolated test resources: its S3 probe writes and deletes a temporary object. If you run it in a separate infrastructure acceptance exercise, record missing S3, ClamAV, or HesabPay sandbox dependencies as limitations; do not add fake credentials or change the production gate to make the check appear green.
 
 Validate the restored database independently:
 
