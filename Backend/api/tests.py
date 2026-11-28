@@ -274,3 +274,37 @@ class IdentityAndMarketplaceTests(TestCase):
         self.assertEqual(response.status_code, 400)
         listing = Listing.objects.get(id=created.data["id"])
         self.assertEqual(listing.status, Listing.Status.DRAFT)
+
+
+    def test_mine_filter_returns_only_authenticated_sellers_own_listings(self):
+        owner, owner_profile = self.create_user("mine-owner@example.com")
+        other, other_profile = self.create_user("mine-other@example.com")
+        own_listing = Listing.objects.create(
+            seller=owner_profile, category=self.category, title="My draft",
+            summary="Owned listing", description="Private seller draft",
+            kind=Listing.Kind.DIGITAL_PRODUCT, price_minor_units=900, currency="USD",
+        )
+        Listing.objects.create(
+            seller=other_profile, category=self.category, title="Other draft",
+            summary="Another seller listing", description="Not owned by current user",
+            kind=Listing.Kind.DIGITAL_PRODUCT, price_minor_units=1200, currency="USD",
+        )
+
+        self.client.force_authenticate(user=owner)
+        own = self.client.get("/api/v1/listings/?mine=true")
+        self.assertEqual(own.status_code, 200)
+        self.assertEqual(own.data["count"], 1)
+        self.assertEqual(own.data["results"][0]["id"], own_listing.id)
+
+        self.client.force_authenticate(user=other)
+        other_result = self.client.get("/api/v1/listings/?mine=true")
+        self.assertEqual(other_result.data["count"], 1)
+        self.assertEqual(other_result.data["results"][0]["title"], "Other draft")
+
+        self.client.force_authenticate(user=None)
+        anonymous = self.client.get("/api/v1/listings/?mine=true")
+        self.assertEqual(anonymous.status_code, 200)
+        self.assertEqual(anonymous.data["count"], 0)
+
+        invalid = self.client.get("/api/v1/listings/?mine=yes")
+        self.assertEqual(invalid.status_code, 400)

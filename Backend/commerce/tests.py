@@ -141,3 +141,23 @@ class CommerceOrderTests(TestCase):
 
         invalid = self.client.get("/api/v1/orders/?status=not-a-state")
         self.assertEqual(invalid.status_code, 400)
+
+
+    def test_order_history_can_be_scoped_to_buyer_or_seller_role(self):
+        self.create_order(key="role-filter-0001")
+
+        buyer_orders = self.client.get("/api/v1/orders/?role=buyer")
+        self.assertEqual(buyer_orders.status_code, 200)
+        self.assertEqual(buyer_orders.data["count"], 1)
+
+        seller_orders = self.client.get("/api/v1/orders/?role=seller")
+        self.assertEqual(seller_orders.status_code, 200)
+        self.assertEqual(seller_orders.data["count"], 0)
+
+        self.client.force_authenticate(user=self.seller_user)
+        seller_view = self.client.get("/api/v1/orders/?role=seller")
+        self.assertEqual(seller_view.status_code, 200)
+        self.assertEqual(seller_view.data["count"], 1)
+
+        invalid = self.client.get("/api/v1/orders/?role=unknown")
+        self.assertEqual(invalid.status_code, 400)
