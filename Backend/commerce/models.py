@@ -294,6 +294,28 @@ class RefundRequest(models.Model):
             models.Index(fields=["status", "requested_at"], name="refund_status_date_idx"),
         ]
 
+    def save(self, *args, **kwargs):
+        existing = type(self).objects.filter(pk=self.pk).first() if self.pk else None
+        if existing:
+            immutable_fields = (
+                "order_id", "payment_attempt_id", "requested_by_id",
+                "amount_minor_units", "currency", "idempotency_key", "reason",
+                "requested_at",
+            )
+            if any(getattr(existing, field) != getattr(self, field) for field in immutable_fields):
+                raise ValidationError("Refund request facts are immutable.")
+            if (
+                existing.status != self.Status.REQUESTED
+                or self.status not in {self.Status.APPROVED, self.Status.REJECTED}
+                or not self.reviewed_by_id
+                or not self.reviewed_at
+            ):
+                raise ValidationError("Refund requests allow one reviewed decision only.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Refund requests cannot be deleted.")
+
     def __str__(self):
         return f"Refund request {self.id} ({self.status})"
 
