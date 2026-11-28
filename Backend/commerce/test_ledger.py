@@ -197,11 +197,6 @@ class FinancialLedgerTests(TestCase):
             account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
             currency="AFN",
         )
-        payable = LedgerAccount.objects.create(
-            account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
-            seller=self.seller,
-            currency="AFN",
-        )
         journal = LedgerJournal.objects.create(
             order=self.order,
             payment_attempt=self.attempt,
