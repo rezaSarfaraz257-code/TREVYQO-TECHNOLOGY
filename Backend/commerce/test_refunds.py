@@ -125,8 +125,9 @@ class RefundWorkflowTests(TestCase):
         entry = LedgerEntry.objects.filter(
             journal=self.journal, side=LedgerEntry.Side.DEBIT
         ).get()
-        entry.side = LedgerEntry.Side.CREDIT
-        entry.save(update_fields=["side"])
+        # Simulate out-of-band database corruption: normal model writes correctly
+        # reject edits to posted entries, so QuerySet.update is intentional here.
+        LedgerEntry.objects.filter(pk=entry.pk).update(side=LedgerEntry.Side.CREDIT)
 
         response = self.request_refund(key="refund-corrupt-ledger-001")
 
