@@ -35,6 +35,8 @@ Inject secrets through the hosting platform's secret manager. Do not commit prod
 
 Production must not use the example Django secret, SQLite, wildcard allowed hosts, or a developer workstation database. Restrict database network access to the application and authorized operator paths. Use separate credentials for application runtime, migrations/administration, and backup jobs where the hosting provider supports them.
 
+Keep HSTS enabled over HTTPS, but do not set `SECURE_HSTS_PRELOAD=true` merely to silence a deployment warning. Browser preload submission is a separate domain-level commitment: first verify that every affected subdomain supports HTTPS, assess rollback implications, and obtain approval from the domain owner.
+
 ### Frontend
 
 - Set `VITE_API_BASE_URL` to the public HTTPS API base URL at build time.
