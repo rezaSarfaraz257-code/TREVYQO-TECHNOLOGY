@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { formatPrice, getCategories, getListings } from "./api";
 import type { Category, Listing } from "./api";
@@ -49,7 +49,7 @@ export default function App() {
     [listings, selectedCategory],
   );
 
-  function submitSearch(event: React.FormEvent<HTMLFormElement>) {
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSearchTerm(searchInput.trim());
   }
