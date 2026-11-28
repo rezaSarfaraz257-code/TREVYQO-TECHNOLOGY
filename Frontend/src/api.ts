@@ -248,7 +248,7 @@ export async function downloadAsset(orderId: string, assetId: string, filename: 
 }
 
 export function getSellerListings() {
-  return request<Page<Listing>>("/listings/?page_size=100");
+  return request<Page<Listing>>("/listings/?mine=true");
 }
 
 export function createListing(input: {
