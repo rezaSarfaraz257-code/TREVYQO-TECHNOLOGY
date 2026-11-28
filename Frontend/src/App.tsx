@@ -60,30 +60,24 @@ export default function App() {
   const [paymentAttempt, setPaymentAttempt] = useState<PaymentAttempt | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
 
-  const refreshAccount = useCallback(async () => {
-    if (!hasSession()) {
-      setUser(null);
-      return;
-    }
-    try {
-      const profile = await getMe();
-      setUser(profile);
-    } catch {
-      clearSession();
-      setUser(null);
-    }
-  }, []);
-
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
     getCategories(controller.signal)
-      .then((result) => setCategories(result.results))
+      .then((result) => { if (active) setCategories(result.results); })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(messageOf(reason));
+        if (active && !controller.signal.aborted) setError(messageOf(reason));
       });
-    void refreshAccount();
-    return () => controller.abort();
-  }, [refreshAccount]);
+    if (hasSession()) {
+      getMe()
+        .then((profile) => { if (active) setUser(profile); })
+        .catch(() => {
+          clearSession();
+          if (active) setUser(null);
+        });
+    }
+    return () => { active = false; controller.abort(); };
+  }, []);
 
   const loadCatalog = useCallback(async (nextPage = 1, append = false) => {
     setLoading(true);
@@ -101,8 +95,19 @@ export default function App() {
   }, [searchTerm, selectedCategory]);
 
   useEffect(() => {
-    void loadCatalog(1, false);
-  }, [loadCatalog]);
+    let active = true;
+    getListings(searchTerm, selectedCategory, 1)
+      .then((result) => {
+        if (!active) return;
+        setListings(result.results);
+        setHasMore(Boolean(result.next));
+        setPage(1);
+        setError(null);
+      })
+      .catch((reason: unknown) => { if (active) setError(messageOf(reason)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [searchTerm, selectedCategory]);
 
   const refreshOrders = useCallback(async () => {
     const result = await getOrders();
@@ -110,15 +115,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let active = true;
     if (view === "orders" || view === "library") {
-      void refreshOrders().catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }));
+      getOrders()
+        .then((result) => { if (active) setOrders(result.results); })
+        .catch((reason: unknown) => {
+          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+        });
     }
     if (view === "seller") {
-      void getSellerListings()
-        .then((result) => setSellerListings(result.results))
-        .catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }));
+      getSellerListings()
+        .then((result) => { if (active) setSellerListings(result.results); })
+        .catch((reason: unknown) => {
+          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+        });
     }
-  }, [view, refreshOrders]);
+    return () => { active = false; };
+  }, [view]);
 
   useEffect(() => {
     if (view !== "library") return;
@@ -136,7 +149,7 @@ export default function App() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSearchTerm(searchInput.trim());
+    setLoading(true);\n    setSearchTerm(searchInput.trim());
   }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
@@ -246,8 +259,8 @@ export default function App() {
           <section className="catalog" aria-labelledby="catalog-title">
             <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count">{visibleCount} shown</span></div>
             <div className="category-list" aria-label="Filter by category">
-              <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => setSelectedCategory(null)} type="button">All categories</button>
-              {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} key={category.id} onClick={() => setSelectedCategory(category.id)} type="button">{category.name}</button>)}
+              <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
+              {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} key={category.id} onClick={() => { setLoading(true); setSelectedCategory(category.id); }} type="button">{category.name}</button>)}
             </div>
             {error && <div className="notice" role="alert"><strong>Marketplace connection unavailable.</strong><span>{error}</span><button onClick={() => void loadCatalog(page)}>Retry</button></div>}
             {loading ? <div className="empty-state" aria-live="polite">Loading marketplace…</div> : !error && listings.length === 0 ? <div className="empty-state"><strong>No published offers yet.</strong><span>New products and services will appear here after seller and listing review.</span></div> : (
