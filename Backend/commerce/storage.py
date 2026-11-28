@@ -63,7 +63,9 @@ class PrivateAssetStorage(Storage):
         return self._backend.get_modified_time(name)
 
     def path(self, name):
-        raise ValueError("Private assets do not expose filesystem paths.")
+        if isinstance(self._backend, FileSystemStorage):
+            return self._backend.path(name)
+        raise ValueError("Object-storage assets do not expose local filesystem paths.")
 
     def url(self, name):
         raise ValueError("Private digital assets do not have public URLs.")
