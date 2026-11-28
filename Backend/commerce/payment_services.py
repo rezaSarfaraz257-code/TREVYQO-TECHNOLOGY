@@ -372,6 +372,7 @@ def process_hesabpay_webhook(payload):
                 attempt.provider_session_id = session_id
 
             if event_type == "payment_success":
+                has_existing_transaction = bool(attempt.provider_transaction_id)
                 if order.status == Order.Status.AWAITING_PAYMENT and attempt.status not in {
                     PaymentAttempt.Status.SUCCEEDED,
                     PaymentAttempt.Status.REVIEW_REQUIRED,
@@ -382,7 +383,7 @@ def process_hesabpay_webhook(payload):
                     order.status = Order.Status.PAID
                     order.save(update_fields=["status", "updated_at"])
                     result = PaymentEvent.ProcessingResult.ACCEPTED
-                elif attempt.provider_transaction_id:
+                elif has_existing_transaction:
                     # A second, distinct provider transaction on an attempt
                     # already bound to a provider transaction is an exception.
                     # Keep the original identity immutable: changing it could
@@ -405,7 +406,7 @@ def process_hesabpay_webhook(payload):
                         ]
                     )
                     post_hesabpay_order_payment(order, attempt)
-                elif not attempt.provider_transaction_id or attempt.status != PaymentAttempt.Status.SUCCEEDED:
+                elif not has_existing_transaction:
                     attempt.save(
                         update_fields=[
                             "status", "provider_transaction_id", "provider_session_id",
