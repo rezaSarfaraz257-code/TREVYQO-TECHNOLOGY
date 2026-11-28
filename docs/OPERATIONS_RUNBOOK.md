@@ -202,8 +202,9 @@ pg_restore --no-password --exit-on-error --no-owner --no-acl \
   --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
   --dbname="$RESTORE_DATABASE_NAME" "$BACKUP_FILE"
 
-# Inject a connection URL pointing only to this isolated restored database.
-export DATABASE_URL="<injected-isolated-restore-database-url>"
+# The password remains in PGPASSFILE; libpq uses it for this URL.
+# This URL points only to the isolated restore database.
+export DATABASE_URL="postgresql://${PGUSER}@${PGHOST}:${PGPORT}/${RESTORE_DATABASE_NAME}"
 cd Backend
 
 python manage.py check
