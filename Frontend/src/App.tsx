@@ -1,22 +1,59 @@
-const pillars = [
-  {
-    number: "01",
-    title: "Discover",
-    description: "Explore useful digital products and professional services in one focused marketplace.",
-  },
-  {
-    number: "02",
-    title: "Create",
-    description: "Give independent creators a clear path to publish, present, and manage their offers.",
-  },
-  {
-    number: "03",
-    title: "Deliver",
-    description: "Make every order traceable, with clear status and controlled digital delivery.",
-  },
-];
+import { useEffect, useMemo, useState } from "react";
+
+import { formatPrice, getCategories, getListings } from "./api";
+import type { Category, Listing } from "./api";
 
 export default function App() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [searchInput, setSearchInput] = useState("");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCategories(controller.signal)
+      .then((page) => setCategories(page.results))
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Unable to load categories.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    getListings(searchTerm, controller.signal)
+      .then((page) => setListings(page.results))
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Unable to load marketplace.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [searchTerm]);
+
+  const visibleListings = useMemo(
+    () =>
+      selectedCategory === null
+        ? listings
+        : listings.filter((listing) => listing.category === selectedCategory),
+    [listings, selectedCategory],
+  );
+
+  function submitSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSearchTerm(searchInput.trim());
+  }
+
   return (
     <main className="shell">
       <nav className="nav" aria-label="Main navigation">
@@ -24,30 +61,99 @@ export default function App() {
           <span className="brand-mark">T</span>
           <span>TREVYQO</span>
         </a>
-        <span className="nav-note">TECHNOLOGY / MARKETPLACE</span>
+        <span className="nav-note">DIGITAL PRODUCTS / PROFESSIONAL SERVICES</span>
       </nav>
 
       <section className="hero">
         <p className="eyebrow">A PRODUCT-FIRST TECHNOLOGY ECOSYSTEM</p>
         <h1>Make digital work <span>matter.</span></h1>
         <p className="hero-copy">
-          A focused marketplace connecting useful digital products, independent
-          creators, and professional services.
+          Discover useful digital products and professional services from
+          independent creators. Clear offers. Real value. Direct delivery.
         </p>
+        <form className="search-form" onSubmit={submitSearch} role="search">
+          <label className="sr-only" htmlFor="marketplace-search">Search marketplace</label>
+          <input
+            id="marketplace-search"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search products, templates, services..."
+          />
+          <button type="submit">Search</button>
+        </form>
         <div className="status-line">
           <span className="status-dot" />
-          Platform foundation in progress
+          Marketplace catalog
         </div>
       </section>
 
-      <section className="pillars" aria-label="Platform workflow">
-        {pillars.map((pillar) => (
-          <article className="pillar" key={pillar.number}>
-            <span className="pillar-number">{pillar.number}</span>
-            <h2>{pillar.title}</h2>
-            <p>{pillar.description}</p>
-          </article>
-        ))}
+      <section className="catalog" aria-labelledby="catalog-title">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">CURATED DISCOVERY</p>
+            <h2 id="catalog-title">Explore the marketplace</h2>
+          </div>
+          <span className="result-count">{visibleListings.length} shown</span>
+        </div>
+
+        <div className="category-list" aria-label="Filter by category">
+          <button
+            className={selectedCategory === null ? "category-chip active" : "category-chip"}
+            onClick={() => setSelectedCategory(null)}
+            type="button"
+          >
+            All categories
+          </button>
+          {categories.map((category) => (
+            <button
+              className={selectedCategory === category.id ? "category-chip active" : "category-chip"}
+              key={category.id}
+              onClick={() => setSelectedCategory(category.id)}
+              type="button"
+            >
+              {category.name}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <div className="notice" role="alert">
+            <strong>Marketplace connection unavailable.</strong>
+            <span>{error} Start the backend and apply database migrations to load live listings.</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="empty-state" aria-live="polite">Loading marketplace…</div>
+        ) : !error && visibleListings.length === 0 ? (
+          <div className="empty-state">
+            <strong>No published offers yet.</strong>
+            <span>New products and services will appear here after seller and listing review.</span>
+          </div>
+        ) : (
+          <div className="listing-grid">
+            {visibleListings.map((listing) => (
+              <article className="listing-card" key={listing.id}>
+                <div className="listing-art" aria-hidden="true">
+                  <span>{listing.kind === "digital_product" ? "DIGITAL PRODUCT" : "PROFESSIONAL SERVICE"}</span>
+                  <span className="art-symbol">{listing.kind === "digital_product" ? "◇" : "↗"}</span>
+                </div>
+                <div className="listing-content">
+                  <div className="listing-meta">
+                    <span>{listing.category_name}</span>
+                    <span>{listing.seller_name}</span>
+                  </div>
+                  <h3>{listing.title}</h3>
+                  <p>{listing.summary}</p>
+                  <div className="listing-bottom">
+                    <strong>{formatPrice(listing.price_minor_units, listing.currency)}</strong>
+                    <span>Verified listing</span>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       <footer>
