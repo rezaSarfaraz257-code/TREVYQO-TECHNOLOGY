@@ -148,6 +148,7 @@ export PGPORT="5432"
 export PGUSER="backup_operator"
 export PGDATABASE="trevyqo"
 export PGPASSFILE="/secure-secrets/trevyqo.pgpass"
+chmod 600 "$PGPASSFILE"
 
 # Use encrypted storage with restricted access.
 BACKUP_DIR="/secure-backups"
@@ -156,7 +157,7 @@ BACKUP_FILE="$BACKUP_DIR/trevyqo-$(date -u +%Y%m%dT%H%M%SZ).dump"
 TEMP_BACKUP="$BACKUP_FILE.partial"
 trap 'rm -f "$TEMP_BACKUP" "$TEMP_BACKUP.sha256"' EXIT
 
-pg_dump --format=custom --no-owner --no-acl \
+pg_dump --no-password --format=custom --no-owner --no-acl \
   --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
   --dbname="$PGDATABASE" --file="$TEMP_BACKUP"
 test -s "$TEMP_BACKUP"
@@ -190,13 +191,14 @@ export PGHOST="isolated-restore-postgres-host"
 export PGPORT="5432"
 export PGUSER="restore_operator"
 export PGPASSFILE="/secure-secrets/trevyqo-restore.pgpass"
+chmod 600 "$PGPASSFILE"
 export RESTORE_DATABASE_NAME="trevyqo_restore_drill"
 
 # Provision an empty database on the isolated restore instance.
-createdb --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
+createdb --no-password --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
   "$RESTORE_DATABASE_NAME"
 
-pg_restore --exit-on-error --no-owner --no-acl \
+pg_restore --no-password --exit-on-error --no-owner --no-acl \
   --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
   --dbname="$RESTORE_DATABASE_NAME" "$BACKUP_FILE"
 
