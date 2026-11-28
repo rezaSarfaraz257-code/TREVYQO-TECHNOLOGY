@@ -56,7 +56,7 @@ class Command(BaseCommand):
             finally:
                 if saved_name:
                     try:
-                        default_storage.delete(saved_name)
+                        storage.delete(saved_name)
                     except Exception:
                         self.stderr.write("WARNING: temporary storage probe cleanup failed.")
         else:
