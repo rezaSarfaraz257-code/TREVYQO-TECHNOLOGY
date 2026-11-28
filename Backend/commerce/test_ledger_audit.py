@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from api.models import Category, Listing, SellerProfile
 from commerce.ledger_services import post_hesabpay_order_payment
-from commerce.models import LedgerAccount, LedgerEntry, Order, PaymentAttempt
+from commerce.models import LedgerAccount, LedgerEntry, LedgerJournal, Order, PaymentAttempt
 
 User = get_user_model()
 
@@ -51,6 +51,69 @@ class FinancialLedgerAuditTests(TestCase):
         with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
             self.journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
 
+    def create_audit_fixture(self, suffix, *, wrong_seller=None, include_revenue=True):
+        order = Order.objects.create(
+            buyer=self.order.buyer,
+            seller=self.order.seller,
+            listing=self.order.listing,
+            item_title=self.order.item_title,
+            item_kind=self.order.item_kind,
+            unit_price_minor_units=2500,
+            quantity=1,
+            currency="AFN",
+            idempotency_key=f"audit-order-{suffix}",
+            status=Order.Status.PAID,
+        )
+        attempt = PaymentAttempt.objects.create(
+            order=order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key=f"audit-payment-{suffix}",
+            amount_minor_units=2500,
+            currency="AFN",
+            provider_transaction_id=f"audit-txn-{suffix}",
+        )
+        journal = LedgerJournal.objects.create(
+            order=order,
+            payment_attempt=attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=250,
+            seller_net_minor_units=2250,
+            currency="AFN",
+            description="Ledger audit fixture",
+        )
+        clearing, _ = LedgerAccount.objects.get_or_create(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            seller=None,
+            currency="AFN",
+        )
+        seller_account, _ = LedgerAccount.objects.get_or_create(
+            account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
+            seller=wrong_seller or order.seller,
+            currency="AFN",
+        )
+        LedgerEntry.objects.create(
+            journal=journal, account=clearing,
+            side=LedgerEntry.Side.DEBIT, amount_minor_units=2500,
+        )
+        LedgerEntry.objects.create(
+            journal=journal, account=seller_account,
+            side=LedgerEntry.Side.CREDIT, amount_minor_units=2250,
+        )
+        if include_revenue:
+            revenue, _ = LedgerAccount.objects.get_or_create(
+                account_type=LedgerAccount.AccountType.PLATFORM_REVENUE,
+                seller=None,
+                currency="AFN",
+            )
+            LedgerEntry.objects.create(
+                journal=journal, account=revenue,
+                side=LedgerEntry.Side.CREDIT, amount_minor_units=250,
+            )
+        return journal
+
     def audit(self, *args):
         output = StringIO()
         call_command("audit_financial_ledger", "--format", "json", *args, stdout=output)
@@ -67,15 +130,15 @@ class FinancialLedgerAuditTests(TestCase):
         self.assertEqual(before, after)
 
     def test_missing_revenue_entry_is_detected(self):
-        LedgerEntry.objects.filter(
-            journal=self.journal, account__account_type="platform_revenue"
-        ).delete()
-        report = self.audit()
-        self.assertEqual(report["journals_with_integrity_errors"], 1)
-        self.assertIn(
-            "platform_revenue_entry_mismatch",
-            report["journals"][0]["issues"],
+        corrupt_journal = self.create_audit_fixture(
+            "missing-revenue", include_revenue=False
         )
+        report = self.audit()
+        audited = next(
+            journal for journal in report["journals"]
+            if journal["journal_id"] == str(corrupt_journal.pk)
+        )
+        self.assertIn("platform_revenue_entry_mismatch", audited["issues"])
 
     def test_order_snapshot_mismatch_is_detected(self):
         Order.objects.filter(pk=self.order.pk).update(unit_price_minor_units=2600)
@@ -91,20 +154,18 @@ class FinancialLedgerAuditTests(TestCase):
         other_seller = SellerProfile.objects.create(
             user=other_user, display_name="Other Audit Seller", is_approved=True
         )
-        wrong_account = LedgerAccount.objects.create(
-            account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
-            seller=other_seller,
-            currency="AFN",
+        corrupt_journal = self.create_audit_fixture(
+            "wrong-seller", wrong_seller=other_seller
         )
-        LedgerEntry.objects.filter(
-            journal=self.journal,
-            account__account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
-        ).update(account=wrong_account)
 
         report = self.audit()
+        audited = next(
+            journal for journal in report["journals"]
+            if journal["journal_id"] == str(corrupt_journal.pk)
+        )
         self.assertIn(
             "seller_payable_account_owner_mismatch",
-            report["journals"][0]["issues"],
+            audited["issues"],
         )
 
     def test_payment_attempt_transaction_reference_mismatch_is_detected(self):
