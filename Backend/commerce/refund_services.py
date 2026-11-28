@@ -1,7 +1,7 @@
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import Order, RefundRequest, RefundReviewEvent
+from .models import LedgerJournal, Order, RefundRequest, RefundReviewEvent
 
 
 class RefundWorkflowError(Exception):
@@ -40,7 +40,7 @@ def request_full_refund(*, order_id, buyer, idempotency_key, reason):
             raise RefundNotEligible("Only paid or fulfilled orders can request a refund.")
         try:
             journal = order.ledger_journal
-        except Exception as exc:
+        except LedgerJournal.DoesNotExist as exc:
             raise RefundNotEligible("A verified financial ledger entry is required before a refund request.") from exc
 
         if journal.gross_minor_units != order.total_minor_units or journal.currency != order.currency:
