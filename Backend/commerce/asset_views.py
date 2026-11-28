@@ -72,6 +72,11 @@ class ListingAssetView(APIView):
 
         with transaction.atomic():
             listing = Listing.objects.select_for_update().select_related("seller").get(pk=listing.pk)
+            if listing.kind != Listing.Kind.DIGITAL_PRODUCT:
+                return Response(
+                    {"detail": "Digital files can only be attached to digital-product listings."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
                 return Response(
                     {"detail": "Assets can only be changed while the listing is a draft or rejected."},
