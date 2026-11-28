@@ -412,6 +412,29 @@ def process_hesabpay_webhook(payload):
                 transaction_id__isnull=True,
             ).first()
         if duplicate and duplicate.attempt_id == reference:
+            # The concurrent-writer recovery path must enforce the same event
+            # identity checks as the normal duplicate path. A unique-key race
+            # must never turn a conflicting callback into an acknowledged retry.
+            if duplicate.event_type != event_type:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with a previously recorded event type."
+                ) from exc
+            if (
+                amount_minor is not None
+                and duplicate.amount_minor_units is not None
+                and amount_minor != duplicate.amount_minor_units
+            ):
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded amount."
+                ) from exc
+            if (
+                session_id
+                and duplicate.session_id
+                and session_id != duplicate.session_id
+            ):
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded session."
+                ) from exc
             return {"success": True, "duplicate": True}
         if duplicate:
             raise InvalidWebhook(
