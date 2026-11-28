@@ -1,8 +1,9 @@
+from unittest import skipUnless
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, override_settings
-from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -225,7 +226,7 @@ class FinancialLedgerTests(TestCase):
 
 
     @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
-    def test_database_rejects_direct_mutation_and_truncate_of_posted_ledger(self):
+    def test_database_rejects_direct_mutation_of_posted_ledger(self):
         from commerce.ledger_services import post_hesabpay_order_payment
 
         with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
