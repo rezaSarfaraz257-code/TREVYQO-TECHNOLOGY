@@ -1,0 +1,160 @@
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase, override_settings
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from api.models import Category, Listing, SellerProfile
+from commerce.models import (
+    LedgerAccount,
+    LedgerEntry,
+    LedgerJournal,
+    Order,
+    PaymentAttempt,
+)
+
+User = get_user_model()
+
+
+class FinancialLedgerTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.category = Category.objects.create(name="Ledger", slug="ledger")
+        self.seller_user = User.objects.create_user(
+            username="ledger-seller@example.com",
+            email="ledger-seller@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.seller = SellerProfile.objects.create(
+            user=self.seller_user, display_name="Ledger Seller", is_approved=True
+        )
+        self.buyer = User.objects.create_user(
+            username="ledger-buyer@example.com",
+            email="ledger-buyer@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        self.listing = Listing.objects.create(
+            seller=self.seller,
+            category=self.category,
+            title="Ledger product",
+            summary="A ledger test product.",
+            description="A product for ledger tests.",
+            kind=Listing.Kind.DIGITAL_PRODUCT,
+            price_minor_units=2500,
+            currency="AFN",
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        self.order = Order.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=self.listing,
+            item_title=self.listing.title,
+            item_kind=self.listing.kind,
+            unit_price_minor_units=2500,
+            quantity=1,
+            currency="AFN",
+            idempotency_key="ledger-order-0001",
+            status=Order.Status.PAID,
+        )
+        self.attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key="ledger-payment-0001",
+            amount_minor_units=2500,
+            currency="AFN",
+            provider_transaction_id="ledger-txn-0001",
+        )
+
+    def test_verified_payment_posts_balanced_double_entry_and_is_idempotent(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
+            journal, created = post_hesabpay_order_payment(self.order, self.attempt)
+            repeated, repeated_created = post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.assertTrue(created)
+        self.assertFalse(repeated_created)
+        self.assertEqual(journal.id, repeated.id)
+        self.assertEqual(journal.gross_minor_units, 2500)
+        self.assertEqual(journal.platform_fee_minor_units, 250)
+        self.assertEqual(journal.seller_net_minor_units, 2250)
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerEntry.objects.count(), 3)
+
+        debit = sum(
+            LedgerEntry.objects.filter(
+                journal=journal, side=LedgerEntry.Side.DEBIT
+            ).values_list("amount_minor_units", flat=True)
+        )
+        credit = sum(
+            LedgerEntry.objects.filter(
+                journal=journal, side=LedgerEntry.Side.CREDIT
+            ).values_list("amount_minor_units", flat=True)
+        )
+        self.assertEqual(debit, 2500)
+        self.assertEqual(credit, 2500)
+        with self.assertRaises(ValidationError):
+            journal.description = "tampered"
+            journal.save()
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        with self.assertRaises(ValidationError):
+            entry.delete()
+        account = entry.account
+        with self.assertRaises(ValidationError):
+            account.currency = "USD"
+            account.save()
+
+    def test_zero_fee_uses_two_lines_and_keeps_full_seller_payable(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=0):
+            journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.assertEqual(journal.platform_fee_minor_units, 0)
+        self.assertEqual(journal.seller_net_minor_units, 2500)
+        self.assertEqual(LedgerEntry.objects.count(), 2)
+        self.assertFalse(
+            LedgerAccount.objects.filter(
+                account_type=LedgerAccount.AccountType.PLATFORM_REVENUE
+            ).exists()
+        )
+
+    def test_ledger_rejects_unpaid_orders_and_rolls_back(self):
+        from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
+
+        self.order.status = Order.Status.AWAITING_PAYMENT
+        self.order.save(update_fields=["status"])
+        with self.assertRaises(LedgerPostingError):
+            post_hesabpay_order_payment(self.order, self.attempt)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+        self.assertEqual(LedgerEntry.objects.count(), 0)
+
+    def test_ledger_rejects_payment_amount_snapshot_mismatch(self):
+        from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
+
+        self.attempt.amount_minor_units = 2499
+        self.attempt.save(update_fields=["amount_minor_units"])
+        with self.assertRaises(LedgerPostingError):
+            post_hesabpay_order_payment(self.order, self.attempt)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    def test_seller_ledger_endpoint_is_private_and_read_only(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
+            post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.client.force_authenticate(user=self.seller_user)
+        response = self.client.get("/api/v1/seller/ledger/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["currency"], "AFN")
+        self.assertEqual(response.data["payable_balance_minor_units"], 2250)
+        self.assertFalse(response.data["payouts_enabled"])
+        self.assertEqual(len(response.data["entries"]), 1)
+        self.assertEqual(response.data["entries"][0]["side"], LedgerEntry.Side.CREDIT)
+
+        self.client.force_authenticate(user=self.buyer)
+        denied = self.client.get("/api/v1/seller/ledger/")
+        self.assertEqual(denied.status_code, 404)

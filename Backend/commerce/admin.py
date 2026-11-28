@@ -1,6 +1,9 @@
 from django.contrib import admin
 
-from .models import AssetDownload, DigitalAsset, Order, PaymentAttempt, PaymentEvent
+from .models import (
+    AssetDownload, DigitalAsset, LedgerAccount, LedgerEntry, LedgerJournal,
+    Order, PaymentAttempt, PaymentEvent,
+)
 
 
 @admin.register(Order)
@@ -104,6 +107,75 @@ class PaymentEventAdmin(admin.ModelAdmin):
         "payload_sha256", "signature_verified", "processing_result", "received_at",
     )
     actions = ()
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+
+@admin.register(LedgerAccount)
+class LedgerAccountAdmin(admin.ModelAdmin):
+    list_display = ("id", "account_type", "seller", "currency", "created_at")
+    list_filter = ("account_type", "currency")
+    search_fields = ("id", "seller__display_name")
+    readonly_fields = ("id", "account_type", "seller", "currency", "created_at")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgeraccount")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(LedgerJournal)
+class LedgerJournalAdmin(admin.ModelAdmin):
+    list_display = (
+        "id", "order", "payment_attempt", "provider_transaction_id",
+        "gross_minor_units", "platform_fee_minor_units", "seller_net_minor_units",
+        "currency", "created_at",
+    )
+    list_filter = ("source", "currency")
+    search_fields = ("id", "order__id", "provider_transaction_id")
+    readonly_fields = (
+        "id", "order", "payment_attempt", "source", "provider_transaction_id",
+        "gross_minor_units", "platform_fee_minor_units", "seller_net_minor_units",
+        "currency", "description", "created_at",
+    )
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgerjournal")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(LedgerEntry)
+class LedgerEntryAdmin(admin.ModelAdmin):
+    list_display = ("id", "journal", "account", "side", "amount_minor_units", "created_at")
+    list_filter = ("side", "account__account_type", "account__currency")
+    search_fields = ("id", "journal__id", "journal__provider_transaction_id")
+    readonly_fields = ("id", "journal", "account", "side", "amount_minor_units", "created_at")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgerentry")
 
     def has_add_permission(self, request):
         return False

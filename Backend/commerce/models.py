@@ -2,6 +2,7 @@ import hashlib
 import uuid
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from .assets import private_asset_upload_path
@@ -242,3 +243,156 @@ class PaymentEvent(models.Model):
 
     def __str__(self):
         return f"{self.provider} {self.event_type} ({self.processing_result})"
+
+
+
+class LedgerAccount(models.Model):
+    class AccountType(models.TextChoices):
+        PROVIDER_CLEARING = "provider_clearing", "Provider clearing"
+        SELLER_PAYABLE = "seller_payable", "Seller payable"
+        PLATFORM_REVENUE = "platform_revenue", "Platform revenue"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    account_type = models.CharField(max_length=32, choices=AccountType.choices)
+    seller = models.ForeignKey(
+        "api.SellerProfile",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="ledger_accounts",
+    )
+    currency = models.CharField(max_length=3)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["account_type", "seller", "currency"],
+                condition=models.Q(seller__isnull=False),
+                name="uniq_ledger_seller_account",
+            ),
+            models.UniqueConstraint(
+                fields=["account_type", "currency"],
+                condition=models.Q(seller__isnull=True),
+                name="uniq_ledger_platform_account",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(account_type="seller_payable", seller__isnull=False)
+                    | (
+                        models.Q(
+                            account_type__in=["provider_clearing", "platform_revenue"],
+                            seller__isnull=True,
+                        )
+                    )
+                ),
+                name="ledger_account_owner_matches_type",
+            ),
+        ]
+        indexes = [models.Index(fields=["seller", "currency"], name="ledger_seller_ccy_idx")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Ledger accounts are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Ledger accounts cannot be deleted.")
+
+    def __str__(self):
+        owner = self.seller_id or "platform"
+        return f"{self.account_type}:{owner}:{self.currency}"
+
+
+class LedgerJournal(models.Model):
+    class Source(models.TextChoices):
+        HESABPAY_PAYMENT = "hesabpay_payment", "HesabPay payment"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.OneToOneField(
+        Order, on_delete=models.PROTECT, related_name="ledger_journal"
+    )
+    payment_attempt = models.ForeignKey(
+        PaymentAttempt, on_delete=models.PROTECT, related_name="ledger_journals"
+    )
+    source = models.CharField(max_length=32, choices=Source.choices)
+    provider_transaction_id = models.CharField(max_length=128, unique=True)
+    gross_minor_units = models.PositiveBigIntegerField()
+    platform_fee_minor_units = models.PositiveBigIntegerField(default=0)
+    seller_net_minor_units = models.PositiveBigIntegerField()
+    currency = models.CharField(max_length=3)
+    description = models.CharField(max_length=180)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(gross_minor_units__gt=0),
+                name="ledger_journal_gross_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(seller_net_minor_units__gt=0),
+                name="ledger_journal_seller_net_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    gross_minor_units=models.F("platform_fee_minor_units")
+                    + models.F("seller_net_minor_units")
+                ),
+                name="ledger_journal_amounts_balance",
+            ),
+        ]
+        indexes = [models.Index(fields=["currency", "created_at"], name="ledger_journal_ccy_date_idx")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger journals are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger journals cannot be deleted.")
+
+    def __str__(self):
+        return f"Ledger journal {self.id} ({self.provider_transaction_id})"
+
+
+class LedgerEntry(models.Model):
+    class Side(models.TextChoices):
+        DEBIT = "debit", "Debit"
+        CREDIT = "credit", "Credit"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    journal = models.ForeignKey(
+        LedgerJournal, on_delete=models.PROTECT, related_name="entries"
+    )
+    account = models.ForeignKey(
+        LedgerAccount, on_delete=models.PROTECT, related_name="entries"
+    )
+    side = models.CharField(max_length=8, choices=Side.choices)
+    amount_minor_units = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["journal", "account", "side"], name="uniq_ledger_journal_account_side"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount_minor_units__gt=0),
+                name="ledger_entry_amount_positive",
+            ),
+        ]
+        indexes = [models.Index(fields=["account", "created_at"], name="ledger_entry_account_date_idx")]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger entries are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger entries cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.side} {self.amount_minor_units} {self.account.currency}"

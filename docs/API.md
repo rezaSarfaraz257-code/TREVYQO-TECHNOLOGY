@@ -110,3 +110,12 @@ See [HESABPAY_PAYMENTS.md](./HESABPAY_PAYMENTS.md) for the provider contract, en
 - `POST /api/v1/webhooks/hesabpay/` receives provider validation challenges and signed payment events.
 
 Only AFN orders within the provider's published amount limit are accepted. Order state changes to `paid` only after the server verifies the HesabPay webhook signature and matches the merchant reference, amount, currency, and transaction reference. Browser redirects never confirm payment.
+
+
+## Seller financial ledger
+
+- `GET /api/v1/seller/ledger/` returns the authenticated seller's AFN payable balance, aggregate credits/debits, and up to 50 recent ledger entries.
+- A user without a seller profile receives 404. The endpoint is read-only and does not initiate or request a payout.
+- The displayed balance is an accounting payable only; it is not a confirmed bank balance or an immediately withdrawable amount.
+
+The accounting model, fee configuration, operational audit, and payout exclusions are documented in [phase-7-financial-ledger.md](./phase-7-financial-ledger.md).
