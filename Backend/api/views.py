@@ -1,4 +1,4 @@
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Q
 from django.db.utils import DatabaseError
 from rest_framework import filters, generics, permissions, status, viewsets
@@ -128,22 +128,31 @@ class ListingViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])
     def submit(self, request, pk=None):
-        listing = self.get_object()
-        if listing.seller.user_id != request.user.id:
-            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        if not listing.seller.is_approved:
-            return Response(
-                {"detail": "Seller approval is required before submitting listings."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
-            return Response(
-                {"detail": "Only draft or rejected listings can be submitted."},
-                status=status.HTTP_409_CONFLICT,
-            )
-        listing.status = Listing.Status.PENDING_REVIEW
-        listing.moderation_note = ""
-        listing.save(update_fields=["status", "moderation_note", "updated_at"])
+        self.get_object()  # Enforce the viewset's object-level permission before locking.
+        with transaction.atomic():
+            listing = Listing.objects.select_for_update().select_related("seller").get(pk=pk)
+            if listing.seller.user_id != request.user.id:
+                return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+            if not listing.seller.is_approved:
+                return Response(
+                    {"detail": "Seller approval is required before submitting listings."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if listing.status not in {Listing.Status.DRAFT, Listing.Status.REJECTED}:
+                return Response(
+                    {"detail": "Only draft or rejected listings can be submitted."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            if listing.kind == Listing.Kind.DIGITAL_PRODUCT and not listing.digital_assets.filter(
+                is_active=True, scan_status="ready"
+            ).exists():
+                return Response(
+                    {"detail": "At least one malware-scanned digital asset is required before review."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            listing.status = Listing.Status.PENDING_REVIEW
+            listing.moderation_note = ""
+            listing.save(update_fields=["status", "moderation_note", "updated_at"])
         return Response(self.get_serializer(listing).data)
 
     @action(detail=True, methods=["post"], permission_classes=[permissions.IsAuthenticated])

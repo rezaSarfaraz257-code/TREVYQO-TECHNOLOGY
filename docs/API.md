@@ -86,3 +86,16 @@ Order creation and order visibility are documented in [COMMERCE.md](./COMMERCE.m
 - `GET /api/v1/orders/` and `GET /api/v1/orders/{uuid}/` are scoped to the authenticated buyer or listing seller.
 - `POST /api/v1/orders/{uuid}/cancel/` is available only to the buyer while the order is awaiting payment.
 - Order responses explicitly represent unpaid order records. No payment endpoint exists in this phase.
+
+
+## Private digital delivery
+
+The complete security contract, ClamAV operation, and deployment limitations are documented in [SECURE_DELIVERY.md](./SECURE_DELIVERY.md).
+
+- `POST /api/v1/listings/{listing_id}/assets/` uploads a private asset using multipart field `file`; seller ownership, listing state, file size, and extension are validated.
+- `GET /api/v1/listings/{listing_id}/assets/` lists asset metadata for the listing owner only.
+- `DELETE /api/v1/listings/{listing_id}/assets/` soft-removes an asset using `asset_id`, while the listing is draft or rejected.
+- `GET /api/v1/orders/{order_id}/assets/` lists clean assets only for the authenticated buyer of a paid digital-product order.
+- `GET /api/v1/orders/{order_id}/assets/{asset_id}/download/` streams the private file only to that paid buyer.
+
+Uploads remain quarantined until the ClamAV management command marks them clean. No public media URL is exposed and no client-facing payment-completion endpoint is provided.

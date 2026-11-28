@@ -90,6 +90,10 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "private_media"))).resolve()
+if PRIVATE_MEDIA_ROOT == STATIC_ROOT or PRIVATE_MEDIA_ROOT in STATIC_ROOT.parents or STATIC_ROOT in PRIVATE_MEDIA_ROOT.parents:
+    raise RuntimeError("PRIVATE_MEDIA_ROOT must be isolated from STATIC_ROOT.")
+CLAMDSCAN_BINARY = os.getenv("CLAMDSCAN_BINARY", "clamdscan")
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
