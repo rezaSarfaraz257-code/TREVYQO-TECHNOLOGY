@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from .models import Category, Listing, SellerProfile
 
@@ -74,3 +75,13 @@ class ListingSerializer(serializers.ModelSerializer):
         if not value.is_active:
             raise serializers.ValidationError("This category is not available.")
         return value
+
+class EmailTokenObtainPairSerializer(TokenObtainPairSerializer):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields.pop("username", None)
+        self.fields["email"] = serializers.EmailField(write_only=True)
+
+    def validate(self, attrs):
+        attrs["username"] = attrs.pop("email").strip().lower()
+        return super().validate(attrs)
