@@ -123,7 +123,8 @@ class OrderAssetListView(APIView):
 
     def get(self, request, order_id):
         order = get_object_or_404(
-            Order, id=order_id, buyer=request.user, status=Order.Status.PAID
+            Order, id=order_id, buyer=request.user,
+            status__in=[Order.Status.PAID, Order.Status.FULFILLED]
         )
         if order.item_kind != Listing.Kind.DIGITAL_PRODUCT:
             return Response(
