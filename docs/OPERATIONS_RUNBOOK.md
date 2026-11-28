@@ -276,7 +276,8 @@ The service owner must retain:
 
 ## 10. Current known limitations
 
-- The repository health endpoint checks the database only.
+- `GET /api/v1/health/live/` is a dependency-free liveness probe: it confirms the Django process can serve a request and deliberately does not query PostgreSQL.
+- `GET /api/v1/health/` is the database readiness probe: it executes `SELECT 1` and returns HTTP 503 when PostgreSQL is unavailable. It does not validate S3, ClamAV, or HesabPay.
 - The launch readiness command does not test backup/restore, EICAR detection, provider transaction behavior, or independent policy review.
 - External infrastructure (managed PostgreSQL backup/PITR, private S3 policy, ClamAV worker, and HesabPay merchant onboarding) must be provisioned and verified outside GitHub CI.
 - Green CI proves only the checks defined in the workflow; it is not a deployment, financial, legal, accounting, or security certification.
