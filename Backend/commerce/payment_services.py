@@ -330,6 +330,11 @@ def process_hesabpay_webhook(payload):
                     raise InvalidWebhook(
                         "Provider transaction reference conflicts with the previously recorded session."
                     )
+                failure_stage = str(payload.get("failure_stage") or "")[:64]
+                if duplicate.failure_stage != failure_stage:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded failure stage."
+                    )
                 return {"success": True, "duplicate": True}
 
             if session_id and not attempt.provider_session_id:
@@ -434,6 +439,11 @@ def process_hesabpay_webhook(payload):
             ):
                 raise InvalidWebhook(
                     "Provider transaction reference conflicts with the previously recorded session."
+                ) from exc
+            failure_stage = str(payload.get("failure_stage") or "")[:64]
+            if duplicate.failure_stage != failure_stage:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded failure stage."
                 ) from exc
             return {"success": True, "duplicate": True}
         if duplicate:
