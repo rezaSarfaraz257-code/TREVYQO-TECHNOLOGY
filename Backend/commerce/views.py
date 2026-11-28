@@ -3,6 +3,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import permissions, status
 from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,7 +21,17 @@ class OrderListCreateView(APIView):
             .filter(Q(buyer=request.user) | Q(seller__user=request.user))
             .distinct()
         )
-        return Response(OrderSerializer(orders, many=True).data)
+        requested_status = request.query_params.get("status")
+        if requested_status:
+            valid_statuses = {choice for choice, _ in Order.Status.choices}
+            if requested_status not in valid_statuses:
+                raise ValidationError({"status": "Unsupported order status filter."})
+            orders = orders.filter(status=requested_status)
+
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(orders, request, view=self)
+        serializer = OrderSerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
         raw_key = request.headers.get("Idempotency-Key", "").strip()
