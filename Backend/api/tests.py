@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from .models import Category, Listing, SellerProfile
@@ -159,3 +160,94 @@ class IdentityAndMarketplaceTests(TestCase):
         self.assertEqual(response.data["status"], Listing.Status.DRAFT)
         listing = Listing.objects.get(id=response.data["id"])
         self.assertEqual(listing.seller.user_id, user.id)
+
+    def test_public_catalog_hides_listings_when_seller_is_suspended(self):
+        _, profile = self.create_user("visible-seller@example.com")
+        profile.is_approved = True
+        profile.save(update_fields=["is_approved"])
+        listing = Listing.objects.create(
+            seller=profile,
+            category=self.category,
+            title="Public template",
+            summary="A published template.",
+            description="A published digital template.",
+            kind=Listing.Kind.DIGITAL_PRODUCT,
+            price_minor_units=500,
+            currency="USD",
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        self.client.force_authenticate(user=None)
+        visible = self.client.get("/api/v1/listings/")
+        self.assertEqual(visible.data["count"], 1)
+
+        profile.is_approved = False
+        profile.save(update_fields=["is_approved"])
+        hidden = self.client.get("/api/v1/listings/")
+        self.assertEqual(hidden.data["count"], 0)
+        self.assertEqual(listing.status, Listing.Status.PUBLISHED)
+
+    def test_category_filter_is_applied_by_the_api(self):
+        user, profile = self.create_user("catalog-seller@example.com")
+        profile.is_approved = True
+        profile.save(update_fields=["is_approved"])
+        second_category = Category.objects.create(name="Education", slug="education")
+        for category, title in [
+            (self.category, "Design asset"),
+            (second_category, "Learning guide"),
+        ]:
+            Listing.objects.create(
+                seller=profile,
+                category=category,
+                title=title,
+                summary="A published offer.",
+                description="A published digital offer.",
+                kind=Listing.Kind.DIGITAL_PRODUCT,
+                price_minor_units=700,
+                currency="USD",
+                status=Listing.Status.PUBLISHED,
+                published_at=timezone.now(),
+            )
+        self.client.force_authenticate(user=None)
+        response = self.client.get(f"/api/v1/listings/?category={self.category.id}")
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["title"], "Design asset")
+
+    def test_seller_cannot_delete_published_listing(self):
+        user, profile = self.create_user("published-owner@example.com")
+        listing = Listing.objects.create(
+            seller=profile,
+            category=self.category,
+            title="Published listing",
+            summary="Cannot be deleted directly.",
+            description="Published listings must be archived.",
+            kind=Listing.Kind.DIGITAL_PRODUCT,
+            price_minor_units=900,
+            currency="USD",
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        self.client.force_authenticate(user=user)
+        response = self.client.delete(f"/api/v1/listings/{listing.id}/")
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(Listing.objects.filter(id=listing.id).exists())
+
+    def test_seller_can_archive_own_published_listing(self):
+        user, profile = self.create_user("archive-owner@example.com")
+        listing = Listing.objects.create(
+            seller=profile,
+            category=self.category,
+            title="Archive this listing",
+            summary="Seller can archive their offer.",
+            description="This listing is no longer available.",
+            kind=Listing.Kind.PROFESSIONAL_SERVICE,
+            price_minor_units=1200,
+            currency="USD",
+            status=Listing.Status.PUBLISHED,
+            published_at=timezone.now(),
+        )
+        self.client.force_authenticate(user=user)
+        response = self.client.post(f"/api/v1/listings/{listing.id}/archive/")
+        self.assertEqual(response.status_code, 200)
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ARCHIVED)
