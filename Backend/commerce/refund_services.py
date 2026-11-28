@@ -1,6 +1,7 @@
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from .ledger_services import LedgerPostingError, post_hesabpay_order_payment
 from .models import LedgerJournal, Order, RefundRequest, RefundReviewEvent
 
 
@@ -45,6 +46,20 @@ def request_full_refund(*, order_id, buyer, idempotency_key, reason):
 
         if journal.gross_minor_units != order.total_minor_units or journal.currency != order.currency:
             raise RefundNotEligible("The financial ledger does not match the order snapshot.")
+        try:
+            # A refund must not be requested against a journal whose persisted
+            # accounting legs are incomplete or inconsistent. The posting
+            # service reconciles the existing journal without creating a payout
+            # or moving funds; the order lock is already held by this workflow.
+            validated_journal, created = post_hesabpay_order_payment(
+                order, journal.payment_attempt
+            )
+        except LedgerPostingError as exc:
+            raise RefundNotEligible(
+                "The financial ledger requires reconciliation before a refund can be requested."
+            ) from exc
+        if created or validated_journal.pk != journal.pk:
+            raise RefundNotEligible("The financial ledger could not be validated safely.")
         if RefundRequest.objects.filter(order=order).exists():
             raise RefundConflict("A refund request already exists for this order.")
 
