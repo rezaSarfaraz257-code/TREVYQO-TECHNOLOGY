@@ -19,6 +19,7 @@ from commerce.payment_services import (
     start_hesabpay_attempt,
 )
 from commerce.providers.hesabpay import (
+    HesabPayConfigurationError,
     HesabPayProtocolError,
     PaymentSession,
     create_payment_session,
@@ -255,6 +256,21 @@ class HesabPayPaymentTests(TestCase):
         ):
             with self.assertRaises(HesabPayProtocolError):
                 create_payment_session(attempt, self.order)
+
+    def test_provider_api_key_is_never_sent_to_untrusted_or_insecure_hosts(self):
+        for endpoint in (
+            "http://api-sandbox.hesab.com",
+            "https://hesab.com.attacker.example",
+            "https://api-sandbox.hesab.com:8443",
+            "https://user:pass@api-sandbox.hesab.com",
+        ):
+            with self.subTest(endpoint=endpoint):
+                with self.settings(
+                    HESABPAY_API_KEY="server-only-key",
+                    HESABPAY_API_URL=endpoint,
+                ):
+                    with self.assertRaises(HesabPayConfigurationError):
+                        verify_webhook_signature("signed", "1764350000")
 
     @patch("commerce.providers.hesabpay.httpx.request")
     def test_signature_verification_calls_provider_verification_endpoint(self, request):
