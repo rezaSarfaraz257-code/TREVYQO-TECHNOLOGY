@@ -208,7 +208,7 @@ export function getMe() {
 }
 
 export function getOrders() {
-  return request<Page<Order>>("/orders/");
+  return request<Page<Order>>("/orders/?role=buyer");
 }
 
 export function createOrder(listingId: number, idempotencyKey: string) {
