@@ -178,9 +178,12 @@ class CommerceOperationsTests(TestCase):
         }
 
         output = StringIO()
-        with override_settings(
-            HESABPAY_API_KEY="sandbox-server-key",
-            HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
+        with (
+            patch.dict("os.environ", {"HESABPAY_SUCCESS_TRANSACTION_STATUS": "1"}),
+            override_settings(
+                HESABPAY_API_KEY="sandbox-server-key",
+                HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
+            ),
         ):
             call_command("reconcile_hesabpay_attempts", "--format", "json", stdout=output)
 
@@ -193,6 +196,50 @@ class CommerceOperationsTests(TestCase):
         attempt.refresh_from_db()
         self.order.refresh_from_db()
         self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+
+    @patch("commerce.management.commands.reconcile_hesabpay_attempts.get_transaction_detail")
+    def test_provider_lookup_requires_explicit_matching_success_status(self, lookup):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.UNKNOWN,
+            idempotency_key="ops-reconcile-status-001",
+            amount_minor_units=2500,
+            currency="AFN",
+        )
+        PaymentEvent.objects.create(
+            attempt=attempt,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            event_type="payment_failure",
+            merchant_reference=str(attempt.id),
+            transaction_id="txn-reconcile-status-001",
+            amount_minor_units=2500,
+            payload_sha256="c" * 64,
+            signature_verified=True,
+        )
+        lookup.return_value = {
+            "hesab_transaction_id": "txn-reconcile-status-001",
+            "to_account_number": "merchant-123",
+            "amount": "25.00",
+            "status": 0,
+        }
+
+        output = StringIO()
+        with (
+            patch.dict("os.environ", {"HESABPAY_SUCCESS_TRANSACTION_STATUS": "1"}),
+            override_settings(
+                HESABPAY_API_KEY="sandbox-server-key",
+                HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
+            ),
+        ):
+            call_command("reconcile_hesabpay_attempts", "--format", "json", stdout=output)
+
+        item = json.loads(output.getvalue())["items"][0]
+        self.assertFalse(item["provider_status_verified"])
+        self.assertEqual(item["decision"], "manual_review_required")
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.UNKNOWN)
         self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
 
     @patch("commerce.management.commands.reconcile_hesabpay_attempts.get_transaction_detail")
