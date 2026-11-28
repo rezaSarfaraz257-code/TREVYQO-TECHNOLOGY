@@ -453,6 +453,7 @@ class HesabPayPaymentTests(TestCase):
             event_type="payment_success",
             amount_minor_units=2500,
             session_id=attempt.provider_session_id,
+            failure_stage="",
         )
         no_duplicate = SimpleNamespace(first=lambda: None)
         conflicting_duplicate = SimpleNamespace(first=lambda: duplicate)
