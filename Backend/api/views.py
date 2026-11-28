@@ -6,11 +6,13 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from .models import Category, Listing, SellerProfile
 from .permissions import IsListingOwnerOrReadOnly
 from .serializers import (
     CategorySerializer,
+    EmailTokenObtainPairSerializer,
     ListingSerializer,
     RegistrationSerializer,
     SellerProfileSerializer,
@@ -33,6 +35,10 @@ class HealthView(APIView):
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         return Response({"status": "ok", "database": "ok"})
+
+
+class EmailTokenObtainPairView(TokenObtainPairView):
+    serializer_class = EmailTokenObtainPairSerializer
 
 
 class RegisterView(generics.CreateAPIView):
