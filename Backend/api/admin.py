@@ -10,11 +10,15 @@ class SellerProfileAdmin(admin.ModelAdmin):
     list_filter = ("is_approved",)
     search_fields = ("display_name", "user__email")
     readonly_fields = ("created_at", "updated_at")
-    actions = ("approve_sellers",)
+    actions = ("approve_sellers", "suspend_sellers")
 
     @admin.action(description="Approve selected seller profiles")
     def approve_sellers(self, request, queryset):
         queryset.update(is_approved=True)
+
+    @admin.action(description="Suspend selected seller profiles")
+    def suspend_sellers(self, request, queryset):
+        queryset.update(is_approved=False)
 
 
 @admin.register(Category)
@@ -38,6 +42,7 @@ class ListingAdmin(admin.ModelAdmin):
         queryset.filter(
             status=Listing.Status.PENDING_REVIEW,
             seller__is_approved=True,
+            category__is_active=True,
         ).update(
             status=Listing.Status.PUBLISHED,
             published_at=timezone.now(),
