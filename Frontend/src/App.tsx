@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
-  getCategories, getListings, getMe, getOrderAssets, getOrders,
+  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   updateSellerProfile, uploadListingAsset,
 } from "./api";
@@ -340,6 +340,17 @@ function SellerStudio({
 }) {
   const [busy, setBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
+
+  useEffect(() => {
+    listings.filter((listing) => listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected"))
+      .forEach((listing) => {
+        if (!assets[listing.id]) {
+          void getListingAssets(listing.id)
+            .then((result) => setAssets((current) => ({ ...current, [listing.id]: result })))
+            .catch(() => setAssets((current) => ({ ...current, [listing.id]: [] })));
+        }
+      });
+  }, [listings, assets, setAssets]);
 
   async function createOffer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
