@@ -291,6 +291,14 @@ class LedgerAccount(models.Model):
         ]
         indexes = [models.Index(fields=["seller", "currency"], name="ledger_seller_ccy_idx")]
 
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Ledger accounts are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Ledger accounts cannot be deleted.")
+
     def __str__(self):
         owner = self.seller_id or "platform"
         return f"{self.account_type}:{owner}:{self.currency}"
