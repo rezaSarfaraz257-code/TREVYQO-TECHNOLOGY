@@ -1,4 +1,6 @@
+import hashlib
 import subprocess
+import tempfile
 from datetime import timedelta
 
 from django.conf import settings
@@ -11,7 +13,7 @@ from commerce.models import DigitalAsset
 
 
 class Command(BaseCommand):
-    help = "Scan private digital assets with ClamAV; scanner errors fail closed."
+    help = "Scan private digital assets from local or object storage with ClamAV; fail closed."
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=100)
@@ -22,6 +24,7 @@ class Command(BaseCommand):
             raise CommandError("--limit must be between 1 and 1000.")
 
         binary = getattr(settings, "CLAMDSCAN_BINARY", "clamdscan")
+        timeout = getattr(settings, "CLAMAV_SCAN_TIMEOUT_SECONDS", 60)
         stale_before = timezone.now() - timedelta(minutes=15)
         candidates = list(
             DigitalAsset.objects.filter(
@@ -33,7 +36,7 @@ class Command(BaseCommand):
             ).order_by("created_at").values_list("id", flat=True)[:limit]
         )
 
-        clean = infected = errors = 0
+        clean = infected = errors = integrity_errors = 0
         for asset_id in candidates:
             with transaction.atomic():
                 asset = DigitalAsset.objects.select_for_update().get(pk=asset_id)
@@ -51,47 +54,60 @@ class Command(BaseCommand):
                 asset.scan_status = DigitalAsset.ScanStatus.SCANNING
                 asset.scan_started_at = claimed_at
                 asset.save(update_fields=["scan_status", "scan_started_at"])
-                path = asset.file.path
 
+            final_status = DigitalAsset.ScanStatus.PENDING
             try:
-                result = subprocess.run(
-                    [binary, "--no-summary", "--fdpass", path],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                    check=False,
-                )
-                if result.returncode == 0:
-                    final_status = DigitalAsset.ScanStatus.READY
-                elif result.returncode == 1:
-                    final_status = DigitalAsset.ScanStatus.REJECTED
-                else:
-                    final_status = DigitalAsset.ScanStatus.PENDING
-                    errors += 1
-            except (OSError, subprocess.TimeoutExpired, ValueError) as exc:
-                final_status = DigitalAsset.ScanStatus.PENDING
+                digest = hashlib.sha256()
+                with asset.file.open("rb") as source, tempfile.NamedTemporaryFile(
+                    mode="wb", prefix="trevyqo-clamav-", suffix=".scan"
+                ) as temporary:
+                    for chunk in source.chunks():
+                        digest.update(chunk)
+                        temporary.write(chunk)
+                    temporary.flush()
+
+                    if digest.hexdigest() != asset.sha256:
+                        final_status = DigitalAsset.ScanStatus.REJECTED
+                        integrity_errors += 1
+                    else:
+                        result = subprocess.run(
+                            [binary, "--no-summary", temporary.name],
+                            capture_output=True,
+                            text=True,
+                            timeout=timeout,
+                            check=False,
+                        )
+                        if result.returncode == 0:
+                            final_status = DigitalAsset.ScanStatus.READY
+                        elif result.returncode == 1:
+                            final_status = DigitalAsset.ScanStatus.REJECTED
+                        else:
+                            errors += 1
+            except (OSError, subprocess.TimeoutExpired, ValueError, Exception) as exc:
                 errors += 1
-                self.stderr.write(f"Asset {asset_id}: scanner unavailable/error ({exc}).")
+                self.stderr.write(
+                    f"Asset {asset_id}: storage/scanner error ({type(exc).__name__}); asset remains quarantined."
+                )
 
             with transaction.atomic():
-                asset = DigitalAsset.objects.select_for_update().get(pk=asset_id)
+                current = DigitalAsset.objects.select_for_update().get(pk=asset_id)
                 if (
-                    asset.scan_status != DigitalAsset.ScanStatus.SCANNING
-                    or asset.scan_started_at != claimed_at
+                    current.scan_status != DigitalAsset.ScanStatus.SCANNING
+                    or current.scan_started_at != claimed_at
                 ):
                     continue
-                asset.scan_status = final_status
-                asset.scan_started_at = None
+                current.scan_status = final_status
+                current.scan_started_at = None
                 if final_status == DigitalAsset.ScanStatus.REJECTED:
-                    asset.is_active = False
+                    current.is_active = False
                     infected += 1
                 elif final_status == DigitalAsset.ScanStatus.READY:
                     clean += 1
-                asset.save(update_fields=["scan_status", "scan_started_at", "is_active"])
+                current.save(update_fields=["scan_status", "scan_started_at", "is_active"])
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Processed {len(candidates)} scan candidates: "
-                f"{clean} clean, {infected} rejected, {errors} errors."
+                f"Candidates {len(candidates)}; clean {clean}; rejected {infected}; "
+                f"integrity failures {integrity_errors}; scanner/storage errors {errors}."
             )
         )
