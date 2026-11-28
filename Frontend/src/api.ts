@@ -50,10 +50,17 @@ export function getCategories(signal?: AbortSignal) {
   return getJson<Page<Category>>("/categories/", signal);
 }
 
-export function getListings(search: string, signal?: AbortSignal) {
-  const query = search.trim()
-    ? `?search=${encodeURIComponent(search.trim())}`
-    : "";
+export function getListings(
+  search: string,
+  categoryId: number | null,
+  page: number,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  if (search.trim()) params.set("search", search.trim());
+  if (categoryId !== null) params.set("category", String(categoryId));
+  if (page > 1) params.set("page", String(page));
+  const query = params.size ? `?${params.toString()}` : "";
   return getJson<Page<Listing>>(`/listings/${query}`, signal);
 }
 
