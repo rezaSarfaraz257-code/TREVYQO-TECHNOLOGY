@@ -143,6 +143,7 @@ class PaymentAttempt(models.Model):
         PENDING = "pending", "Pending"
         SUCCEEDED = "succeeded", "Succeeded"
         FAILED = "failed", "Failed"
+        EXPIRED = "expired", "Expired"
         UNKNOWN = "unknown", "Unknown outcome"
         REVIEW_REQUIRED = "review_required", "Review required"
 
