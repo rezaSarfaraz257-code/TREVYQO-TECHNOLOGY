@@ -292,6 +292,9 @@ def process_hesabpay_webhook(payload):
             if duplicate:
                 if duplicate.attempt_id != attempt.id:
                     logger.error("HesabPay transaction reference was reused across attempts.")
+                    raise InvalidWebhook(
+                        "Provider transaction reference is already associated with another payment attempt."
+                    )
                 return {"success": True, "duplicate": True}
 
             if session_id and not attempt.provider_session_id:
@@ -357,8 +360,31 @@ def process_hesabpay_webhook(payload):
         raise PaymentUnavailable(
             "Verified payment could not be committed to the financial ledger; provider retry is required."
         ) from exc
-    except IntegrityError:
-        # A concurrent delivery of the same provider transaction is an acknowledged replay.
-        return {"success": True, "duplicate": True}
+    except IntegrityError as exc:
+        # Only acknowledge an integrity collision when the matching webhook event
+        # was committed by a concurrent request. Other integrity failures (including
+        # ledger-posting failures) must remain retryable and must not be reported paid.
+        if transaction_id:
+            duplicate = PaymentEvent.objects.filter(
+                provider=PaymentAttempt.Provider.HESABPAY,
+                transaction_id=transaction_id,
+            ).first()
+        else:
+            duplicate = PaymentEvent.objects.filter(
+                provider=PaymentAttempt.Provider.HESABPAY,
+                session_id=session_id,
+                event_type=event_type,
+                transaction_id__isnull=True,
+            ).first()
+        if duplicate and duplicate.attempt_id == reference:
+            return {"success": True, "duplicate": True}
+        if duplicate:
+            raise InvalidWebhook(
+                "Provider transaction reference is already associated with another payment attempt."
+            ) from exc
+        logger.exception("HesabPay webhook transaction failed an integrity constraint.")
+        raise PaymentUnavailable(
+            "Verified payment could not be committed; provider retry is required."
+        ) from exc
 
     return {"success": True}
