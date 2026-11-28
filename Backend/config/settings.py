@@ -94,6 +94,19 @@ PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "privat
 if PRIVATE_MEDIA_ROOT == STATIC_ROOT or PRIVATE_MEDIA_ROOT in STATIC_ROOT.parents or STATIC_ROOT in PRIVATE_MEDIA_ROOT.parents:
     raise RuntimeError("PRIVATE_MEDIA_ROOT must be isolated from STATIC_ROOT.")
 CLAMDSCAN_BINARY = os.getenv("CLAMDSCAN_BINARY", "clamdscan")
+
+HESABPAY_ENVIRONMENT = os.getenv("HESABPAY_ENVIRONMENT", "sandbox").strip().lower()
+if HESABPAY_ENVIRONMENT not in {"sandbox", "production"}:
+    raise RuntimeError("HESABPAY_ENVIRONMENT must be sandbox or production.")
+HESABPAY_API_URL = (
+    "https://api-sandbox.hesab.com"
+    if HESABPAY_ENVIRONMENT == "sandbox"
+    else "https://api.hesab.com"
+)
+HESABPAY_API_KEY = os.getenv("HESABPAY_API_KEY", "")
+HESABPAY_TIMEOUT_SECONDS = 10
+HESABPAY_SUCCESS_URL = os.getenv("HESABPAY_SUCCESS_URL", "")
+HESABPAY_FAILURE_URL = os.getenv("HESABPAY_FAILURE_URL", "")
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
