@@ -4,7 +4,7 @@ from collections import defaultdict
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Prefetch
 
-from commerce.models import LedgerEntry, LedgerJournal, RefundRequest
+from commerce.models import LedgerAccount, LedgerEntry, LedgerJournal, RefundRequest
 
 
 class Command(BaseCommand):
@@ -48,6 +48,14 @@ class Command(BaseCommand):
                 reasons.append("payment_attempt_amount_mismatch")
             if journal.payment_attempt.currency != journal.currency:
                 reasons.append("payment_attempt_currency_mismatch")
+            if journal.payment_attempt.provider != journal.payment_attempt.Provider.HESABPAY:
+                reasons.append("payment_attempt_provider_mismatch")
+            if journal.payment_attempt.status != journal.payment_attempt.Status.SUCCEEDED:
+                reasons.append("payment_attempt_not_succeeded")
+            if journal.payment_attempt.provider_transaction_id != journal.provider_transaction_id:
+                reasons.append("payment_attempt_transaction_mismatch")
+            if journal.source != LedgerJournal.Source.HESABPAY_PAYMENT:
+                reasons.append("journal_source_mismatch")
 
             by_type = defaultdict(lambda: {"debit": 0, "credit": 0})
             for entry in entries:
@@ -59,6 +67,15 @@ class Command(BaseCommand):
                 reasons.append("provider_clearing_entry_mismatch")
             if seller["credit"] != journal.seller_net_minor_units or seller["debit"]:
                 reasons.append("seller_payable_entry_mismatch")
+            seller_entries = [
+                entry for entry in entries
+                if entry.account.account_type == LedgerAccount.AccountType.SELLER_PAYABLE
+            ]
+            if (
+                len(seller_entries) != 1
+                or seller_entries[0].account.seller_id != journal.order.seller_id
+            ):
+                reasons.append("seller_payable_account_owner_mismatch")
             if revenue["credit"] != journal.platform_fee_minor_units or revenue["debit"]:
                 reasons.append("platform_revenue_entry_mismatch")
 
