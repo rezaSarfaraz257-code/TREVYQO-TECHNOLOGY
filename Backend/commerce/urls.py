@@ -3,8 +3,10 @@ from django.urls import path
 from .asset_views import ListingAssetView, OrderAssetDownloadView, OrderAssetListView
 from .payment_views import HesabPayWebhookView, OrderPaymentListCreateView
 from .views import CancelOrderView, OrderDetailView, OrderListCreateView
+from .ledger_views import SellerLedgerSummaryView
 
 urlpatterns = [
+    path("seller/ledger/", SellerLedgerSummaryView.as_view(), name="seller-ledger-summary"),
     path("orders/", OrderListCreateView.as_view(), name="order-list-create"),
     path("orders/<uuid:order_id>/", OrderDetailView.as_view(), name="order-detail"),
     path("orders/<uuid:order_id>/cancel/", CancelOrderView.as_view(), name="order-cancel"),
