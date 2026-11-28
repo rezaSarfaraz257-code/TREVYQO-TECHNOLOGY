@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, override_settings
+from unittest import skipUnless
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -210,3 +212,27 @@ class RefundWorkflowTests(TestCase):
         event = RefundReviewEvent.objects.get()
         with self.assertRaises(ValidationError):
             event.delete()
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_refund_review_event_mutation(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-db-append-only")
+        self.client.force_authenticate(user=self.staff)
+        response = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = RefundReviewEvent.objects.get(refund_request_id=requested.data["id"])
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundreviewevent SET note = %s WHERE id = %s",
+                        ["tampered", str(event.pk)],
+                    )
+        event.refresh_from_db()
+        self.assertNotEqual(event.note, "tampered")
