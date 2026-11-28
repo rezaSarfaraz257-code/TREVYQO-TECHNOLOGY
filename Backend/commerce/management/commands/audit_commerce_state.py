@@ -59,9 +59,9 @@ class Command(BaseCommand):
 
         stale_assets = DigitalAsset.objects.filter(
             Q(scan_status=DigitalAsset.ScanStatus.PENDING, created_at__lt=stale_before)
-            | Q(
-                scan_status=DigitalAsset.ScanStatus.SCANNING,
-                scan_started_at__lt=stale_before,
+            | (
+                Q(scan_status=DigitalAsset.ScanStatus.SCANNING)
+                & (Q(scan_started_at__lt=stale_before) | Q(scan_started_at__isnull=True))
             )
         ).order_by("created_at")
         asset_rows = [
