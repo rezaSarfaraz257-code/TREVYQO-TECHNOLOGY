@@ -376,6 +376,37 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(PaymentEvent.objects.count(), 0)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_same_provider_transaction_reference_cannot_acknowledge_conflicting_event_type(self, verify):
+        attempt = self.create_attempt()
+        success = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        conflicting_failure = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                "success": False,
+                "user_id": str(attempt.id),
+                "transaction_id": "txn-hesab-001",
+                "session_id": attempt.provider_session_id,
+                "reason": "conflicting_provider_event",
+                "signature": "verified-signature-again",
+                "timestamp": "1764350001",
+            },
+            format="json",
+        )
+
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(conflicting_failure.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_payment_failure_does_not_downgrade_verified_paid_order(self, verify):
         attempt = self.create_attempt()
         success = self.client.post(
