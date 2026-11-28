@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from unittest.mock import patch
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -69,6 +70,13 @@ class ProductionSecurityConfigurationTests(TestCase):
 
 
 class HealthEndpointTests(TestCase):
+    def test_liveness_does_not_require_database_connectivity(self):
+        with patch("api.views.connection.cursor", side_effect=AssertionError("database access is not allowed")) as cursor:
+            response = APIClient().get("/api/v1/health/live/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+        cursor.assert_not_called()
+
     def test_health_reports_application_and_database_status(self):
         response = APIClient().get("/api/v1/health/")
         self.assertEqual(response.status_code, 200)
