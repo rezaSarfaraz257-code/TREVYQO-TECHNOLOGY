@@ -15,7 +15,7 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-development-only-change-before-deploying")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+DEBUG = env_bool("DJANGO_DEBUG", False)
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -94,6 +94,25 @@ PRIVATE_MEDIA_ROOT = Path(os.getenv("PRIVATE_MEDIA_ROOT", str(BASE_DIR / "privat
 if PRIVATE_MEDIA_ROOT == STATIC_ROOT or PRIVATE_MEDIA_ROOT in STATIC_ROOT.parents or STATIC_ROOT in PRIVATE_MEDIA_ROOT.parents:
     raise RuntimeError("PRIVATE_MEDIA_ROOT must be isolated from STATIC_ROOT.")
 CLAMDSCAN_BINARY = os.getenv("CLAMDSCAN_BINARY", "clamdscan")
+CLAMAV_SCAN_TIMEOUT_SECONDS = int(os.getenv("CLAMAV_SCAN_TIMEOUT_SECONDS", "60"))
+PRIVATE_ASSET_STORAGE_BACKEND = os.getenv(
+    "PRIVATE_ASSET_STORAGE_BACKEND", "filesystem" if DEBUG else "s3"
+).strip().lower()
+PRIVATE_ASSET_STORAGE_BUCKET = os.getenv("PRIVATE_ASSET_STORAGE_BUCKET", "").strip()
+PRIVATE_ASSET_STORAGE_REGION = os.getenv("PRIVATE_ASSET_STORAGE_REGION", "").strip()
+PRIVATE_ASSET_STORAGE_ENDPOINT_URL = os.getenv("PRIVATE_ASSET_STORAGE_ENDPOINT_URL", "").strip()
+PRIVATE_ASSET_STORAGE_PATH_STYLE = env_bool("PRIVATE_ASSET_STORAGE_PATH_STYLE", False)
+if PRIVATE_ASSET_STORAGE_BACKEND not in {"filesystem", "s3"}:
+    raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem or s3.")
+if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND != "s3":
+    raise RuntimeError("Production requires durable private S3-compatible asset storage.")
+if PRIVATE_ASSET_STORAGE_BACKEND == "s3" and not PRIVATE_ASSET_STORAGE_BUCKET:
+    raise RuntimeError("PRIVATE_ASSET_STORAGE_BUCKET is required for S3 asset storage.")
+if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND == "s3":
+    if not PRIVATE_ASSET_STORAGE_REGION and not PRIVATE_ASSET_STORAGE_ENDPOINT_URL:
+        raise RuntimeError("PRIVATE_ASSET_STORAGE_REGION is required for AWS S3.")
+    if PRIVATE_ASSET_STORAGE_ENDPOINT_URL and not PRIVATE_ASSET_STORAGE_ENDPOINT_URL.startswith("https://"):
+        raise RuntimeError("Production S3-compatible storage endpoints must use HTTPS.")
 
 HESABPAY_ENVIRONMENT = os.getenv("HESABPAY_ENVIRONMENT", "sandbox").strip().lower()
 if HESABPAY_ENVIRONMENT not in {"sandbox", "production"}:
@@ -104,6 +123,7 @@ HESABPAY_API_URL = (
     else "https://api.hesab.com"
 )
 HESABPAY_API_KEY = os.getenv("HESABPAY_API_KEY", "")
+HESABPAY_MERCHANT_ACCOUNT_NUMBER = os.getenv("HESABPAY_MERCHANT_ACCOUNT_NUMBER", "").strip()
 HESABPAY_VERIFIED_DOMAIN = os.getenv("HESABPAY_VERIFIED_DOMAIN", "").strip().lower()
 HESABPAY_TIMEOUT_SECONDS = 10
 HESABPAY_SUCCESS_URL = os.getenv("HESABPAY_SUCCESS_URL", "")

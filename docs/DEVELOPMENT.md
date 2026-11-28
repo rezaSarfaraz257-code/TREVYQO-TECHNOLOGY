@@ -11,6 +11,7 @@
 
 ```powershell
 cd Backend
+$env:DJANGO_DEBUG = "true" # Local development only; set false in production
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

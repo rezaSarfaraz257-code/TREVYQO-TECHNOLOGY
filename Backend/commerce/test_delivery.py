@@ -23,9 +23,9 @@ class DigitalDeliveryTests(TestCase):
         self.client = APIClient()
         self.temp_dir = tempfile.TemporaryDirectory()
         self.storage = DigitalAsset._meta.get_field("file").storage
-        self.original_location = self.storage._location
-        self.storage._location = self.temp_dir.name
-        self.storage.__dict__.pop("location", None)
+        self.original_location = self.storage._backend._location
+        self.storage._backend._location = self.temp_dir.name
+        self.storage._backend.__dict__.pop("location", None)
 
         self.category = Category.objects.create(name="Delivery", slug="delivery")
         self.seller_user = User.objects.create_user(
@@ -51,8 +51,8 @@ class DigitalDeliveryTests(TestCase):
         )
 
     def tearDown(self):
-        self.storage._location = self.original_location
-        self.storage.__dict__.pop("location", None)
+        self.storage._backend._location = self.original_location
+        self.storage._backend.__dict__.pop("location", None)
         self.temp_dir.cleanup()
 
     def upload(self, filename="bundle.zip", content=b"safe test payload"):
@@ -252,3 +252,18 @@ class DigitalDeliveryTests(TestCase):
         asset.refresh_from_db()
         self.assertEqual(asset.scan_status, DigitalAsset.ScanStatus.PENDING)
         self.assertTrue(asset.is_active)
+
+
+    @patch("commerce.management.commands.scan_digital_assets.subprocess.run")
+    def test_scanner_rejects_asset_when_stored_bytes_do_not_match_sha256(self, run):
+        response = self.upload(content=b"original content")
+        asset = DigitalAsset.objects.get(id=response.data["id"])
+        asset.sha256 = "0" * 64
+        asset.save(update_fields=["sha256"])
+
+        call_command("scan_digital_assets", stdout=None)
+
+        asset.refresh_from_db()
+        self.assertEqual(asset.scan_status, DigitalAsset.ScanStatus.REJECTED)
+        self.assertFalse(asset.is_active)
+        run.assert_not_called()

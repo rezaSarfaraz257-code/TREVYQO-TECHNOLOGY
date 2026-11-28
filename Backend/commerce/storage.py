@@ -1,14 +1,71 @@
 from django.conf import settings
-from django.core.files.storage import FileSystemStorage
+from django.core.files.storage import FileSystemStorage, Storage
 from django.utils.deconstruct import deconstructible
 
 
 @deconstructible
-class PrivateAssetStorage(FileSystemStorage):
-    """Local private storage: no public URL and a dedicated non-static root."""
+class PrivateAssetStorage(Storage):
+    """Private storage adapter for local development and private S3-compatible buckets."""
 
     def __init__(self):
-        super().__init__(location=settings.PRIVATE_MEDIA_ROOT, base_url=None)
+        backend = getattr(settings, "PRIVATE_ASSET_STORAGE_BACKEND", "filesystem")
+        if backend == "s3":
+            from storages.backends.s3 import S3Storage
+
+            bucket_name = getattr(settings, "PRIVATE_ASSET_STORAGE_BUCKET", "")
+            if not bucket_name:
+                raise RuntimeError("PRIVATE_ASSET_STORAGE_BUCKET is required for S3 storage.")
+            self._backend = S3Storage(
+                bucket_name=bucket_name,
+                region_name=getattr(settings, "PRIVATE_ASSET_STORAGE_REGION", "") or None,
+                endpoint_url=getattr(settings, "PRIVATE_ASSET_STORAGE_ENDPOINT_URL", "") or None,
+                addressing_style="path" if getattr(settings, "PRIVATE_ASSET_STORAGE_PATH_STYLE", False) else "virtual",
+                default_acl=None,
+                querystring_auth=True,
+                querystring_expire=60,
+                file_overwrite=False,
+                custom_domain=None,
+                object_parameters={"ServerSideEncryption": "AES256"},
+            )
+        elif backend == "filesystem":
+            self._backend = FileSystemStorage(
+                location=settings.PRIVATE_MEDIA_ROOT,
+                base_url=None,
+            )
+        else:
+            raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem or s3.")
+
+    def _open(self, name, mode="rb"):
+        return self._backend.open(name, mode)
+
+    def _save(self, name, content):
+        return self._backend.save(name, content)
+
+    def delete(self, name):
+        return self._backend.delete(name)
+
+    def exists(self, name):
+        return self._backend.exists(name)
+
+    def listdir(self, path):
+        return self._backend.listdir(path)
+
+    def size(self, name):
+        return self._backend.size(name)
+
+    def get_accessed_time(self, name):
+        return self._backend.get_accessed_time(name)
+
+    def get_created_time(self, name):
+        return self._backend.get_created_time(name)
+
+    def get_modified_time(self, name):
+        return self._backend.get_modified_time(name)
+
+    def path(self, name):
+        if isinstance(self._backend, FileSystemStorage):
+            return self._backend.path(name)
+        raise ValueError("Object-storage assets do not expose local filesystem paths.")
 
     def url(self, name):
         raise ValueError("Private digital assets do not have public URLs.")

@@ -19,6 +19,7 @@ from commerce.providers.hesabpay import (
     HesabPayProtocolError,
     PaymentSession,
     create_payment_session,
+    get_transaction_detail,
     verify_webhook_signature,
 )
 
@@ -410,3 +411,54 @@ class HesabPayPaymentTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(attempt.status, PaymentAttempt.Status.EXPIRED)
         self.assertEqual(self.order.status, Order.Status.CANCELLED)
+
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_transaction_lookup_uses_encoded_id_and_server_side_api_key(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "success": True,
+                "data": {
+                    "hesab_transaction_id": "txn/with space",
+                    "to_account_number": "merchant-123",
+                    "amount": 25,
+                    "status": 1,
+                },
+            },
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+        ):
+            details = get_transaction_detail("txn/with space")
+
+        self.assertEqual(details["hesab_transaction_id"], "txn/with space")
+        args, kwargs = request.call_args
+        self.assertEqual(
+            args[1],
+            "https://api-sandbox.hesab.com/api/v1/hesab/get/transaction-detail/txn%2Fwith%20space",
+        )
+        self.assertEqual(kwargs["headers"]["Authorization"], "API-KEY server-only-key")
+        self.assertIsNone(kwargs["json"])
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_transaction_lookup_rejects_mismatched_provider_transaction_id(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "success": True,
+                "data": {
+                    "hesab_transaction_id": "different-transaction",
+                    "to_account_number": "merchant-123",
+                    "amount": 25,
+                    "status": 1,
+                },
+            },
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+        ):
+            with self.assertRaises(HesabPayProtocolError):
+                get_transaction_detail("requested-transaction")
