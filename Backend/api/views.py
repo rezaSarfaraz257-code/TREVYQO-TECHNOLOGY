@@ -101,6 +101,14 @@ class ListingViewSet(viewsets.ModelViewSet):
         else:
             queryset = queryset.filter(public_listings)
 
+        mine = self.request.query_params.get("mine")
+        if mine not in {None, "true", "false"}:
+            raise ValidationError({"mine": "The mine filter must be true or false."})
+        if mine == "true":
+            if not self.request.user.is_authenticated:
+                return queryset.none()
+            queryset = queryset.filter(seller__user_id=self.request.user.id)
+
         category_id = self.request.query_params.get("category")
         if category_id:
             if not category_id.isdecimal():

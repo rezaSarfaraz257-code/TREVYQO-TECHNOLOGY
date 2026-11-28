@@ -1,203 +1,518 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import {
+  clearSession, createListing, createOrder, downloadAsset, formatPrice,
+  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getSellerOrders,
+  getSellerListings, hasSession, login, register, startPayment, submitListing,
+  updateSellerProfile, uploadListingAsset,
+} from "./api";
+import type { Category, DigitalAsset, Listing, Order, PaymentAttempt, UserProfile } from "./api";
 
-import { formatPrice, getCategories, getListings } from "./api";
-import type { Category, Listing } from "./api";
+type View = "marketplace" | "orders" | "library" | "seller" | "auth";
+type Notice = { kind: "success" | "error" | "info"; message: string };
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : "An unexpected error occurred.";
+}
+
+function checkoutIssue(listing: Listing) {
+  if (listing.currency !== "AFN") return "HesabPay checkout currently supports AFN listings only.";
+  if (listing.price_minor_units > 99999999) return "This offer exceeds the current HesabPay checkout limit of 999,999.99 AFN.";
+  return null;
+}
+
+function makeIdempotencyKey() {
+  return `web-${crypto.randomUUID()}`;
+}
+
+function getProviderReturnStatus() {
+  const params = new URLSearchParams(window.location.search);
+  const queryStatus = params.get("payment_status") ?? params.get("payment");
+  if (queryStatus) return queryStatus;
+  const path = window.location.pathname.toLowerCase();
+  if (path.endsWith("/payment/success")) return "success";
+  if (path.endsWith("/payment/failure") || path.endsWith("/payment/failed")) return "failure";
+  if (path.endsWith("/payment/pending")) return "pending";
+  return null;
+}
 
 export default function App() {
+  const [providerReturnStatus] = useState<string | null>(() => getProviderReturnStatus());
+  const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
+  const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [searchInput, setSearchInput] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(() => getProviderReturnStatus()
+    ? { kind: "info", message: "The payment provider redirected back to TREVYQO. This browser return is not proof of payment; refresh your order status while the signed server webhook is verified." }
+    : null);
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
+  const [sellerListings, setSellerListings] = useState<Listing[]>([]);
+  const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
+  const [paymentAttempt, setPaymentAttempt] = useState<PaymentAttempt | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
 
   useEffect(() => {
     const controller = new AbortController();
+    let active = true;
     getCategories(controller.signal)
-      .then((result) => setCategories(result.results))
+      .then((result) => { if (active) setCategories(result.results); })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : "Unable to load categories.");
-        }
+        if (active && !controller.signal.aborted) setError(messageOf(reason));
       });
-    return () => controller.abort();
+    if (hasSession()) {
+      getMe()
+        .then((profile) => { if (active) setUser(profile); })
+        .catch(() => {
+          clearSession();
+          if (active) setUser(null);
+        });
+    }
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  const loadCatalog = useCallback(async (nextPage = 1, append = false) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await getListings(searchTerm, selectedCategory, nextPage);
+      setListings((current) => append ? [...current, ...result.results] : result.results);
+      setHasMore(Boolean(result.next));
+      setPage(nextPage);
+    } catch (reason) {
+      setError(messageOf(reason));
+    } finally {
+      setLoading(false);
+    }
+  }, [searchTerm, selectedCategory]);
+
+  useEffect(() => {
+    let active = true;
+    getListings(searchTerm, selectedCategory, 1)
+      .then((result) => {
+        if (!active) return;
+        setListings(result.results);
+        setHasMore(Boolean(result.next));
+        setPage(1);
+        setError(null);
+      })
+      .catch((reason: unknown) => { if (active) setError(messageOf(reason)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [searchTerm, selectedCategory]);
+
+  const refreshOrders = useCallback(async () => {
+    const result = await getOrders();
+    setOrders(result.results);
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    getListings(searchTerm, selectedCategory, page, controller.signal)
-      .then((result) => {
-        setListings((current) =>
-          page === 1 ? result.results : [...current, ...result.results],
-        );
-        setHasMore(Boolean(result.next));
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : "Unable to load marketplace.");
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setLoadingMore(false);
-        }
-      });
-    return () => controller.abort();
-  }, [searchTerm, selectedCategory, page]);
+    let active = true;
+    if (view === "orders" || view === "library") {
+      getOrders()
+        .then((result) => { if (active) setOrders(result.results); })
+        .catch((reason: unknown) => {
+          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+        });
+    }
+    if (view === "seller") {
+      getSellerListings()
+        .then((result) => { if (active) setSellerListings(result.results); })
+        .catch((reason: unknown) => {
+          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+        });
+    }
+    return () => { active = false; };
+  }, [view]);
+
+  useEffect(() => {
+    if (view !== "library") return;
+    const paidOrders = orders.filter((order) => order.status === "paid" || order.status === "fulfilled");
+    paidOrders.forEach((order) => {
+      if (order.item_kind === "digital_product" && !assetsByOrder[order.id]) {
+        void getOrderAssets(order.id)
+          .then((assets) => setAssetsByOrder((current) => ({ ...current, [order.id]: assets })))
+          .catch(() => setAssetsByOrder((current) => ({ ...current, [order.id]: [] })));
+      }
+    });
+  }, [view, orders, assetsByOrder]);
+
+  const visibleCount = useMemo(() => listings.length, [listings.length]);
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const nextSearch = searchInput.trim();
-    if (nextSearch !== searchTerm) {
-      setLoading(true);
-      setLoadingMore(false);
-      setError(null);
-      setListings([]);
-      setHasMore(false);
-      setPage(1);
-      setSearchTerm(nextSearch);
+    setLoading(true);
+    setSearchTerm(searchInput.trim());
+  }
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    const displayName = String(form.get("display_name") ?? "").trim();
+    setBusy(true);
+    setNotice(null);
+    try {
+      const profile = authMode === "register"
+        ? await register(email, password, displayName)
+        : await login(email, password);
+      setUser(profile);
+      setView("marketplace");
+      setNotice({ kind: "success", message: "You are signed in. Seller publishing remains subject to approval." });
+    } catch (reason) {
+      setNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setBusy(false);
     }
   }
 
-  function selectCategory(categoryId: number | null) {
-    if (categoryId !== selectedCategory) {
-      setLoading(true);
-      setLoadingMore(false);
-      setError(null);
-      setListings([]);
-      setHasMore(false);
-      setPage(1);
-      setSelectedCategory(categoryId);
+  async function buyListing(listing: Listing) {
+    const checkoutBlocker = checkoutIssue(listing);
+    if (checkoutBlocker) {
+      setNotice({ kind: "info", message: checkoutBlocker });
+      return;
+    }
+    if (!user) {
+      setSelectedListing(listing);
+      setView("auth");
+      setNotice({ kind: "info", message: "Sign in or create an account before placing an order." });
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const order = await createOrder(listing.id, makeIdempotencyKey());
+      if (order.status !== "awaiting_payment") {
+        setNotice({ kind: "info", message: `Order ${order.id} already exists with status: ${order.status}.` });
+        await refreshOrders();
+        setView("orders");
+        return;
+      }
+      const attempt = await startPayment(order.id, makeIdempotencyKey());
+      setPaymentAttempt(attempt);
+      if (attempt.checkout_url && attempt.status === "pending") {
+        setNotice({ kind: "info", message: "Payment session created. Complete payment on the official HesabPay checkout page; this site will not mark an order paid from a browser redirect." });
+        window.location.assign(attempt.checkout_url);
+      } else {
+        setNotice({ kind: "info", message: `Payment status: ${attempt.status}. Do not retry while the outcome is unresolved. Check your orders for verified status.` });
+        setView("orders");
+      }
+    } catch (reason) {
+      setNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setBusy(false);
     }
   }
 
-  function loadMore() {
-    if (hasMore && !loadingMore) {
-      setLoadingMore(true);
-      setPage((current) => current + 1);
-    }
+  async function openLibrary() {
+    setView("library");
+    try { await refreshOrders(); } catch (reason) { setNotice({ kind: "error", message: messageOf(reason) }); }
+  }
+
+  function signOut() {
+    clearSession();
+    setUser(null);
+    setOrders([]);
+    setAssetsByOrder({});
+    setNotice({ kind: "success", message: "You have been signed out." });
+    setView("marketplace");
   }
 
   return (
     <main className="shell">
       <nav className="nav" aria-label="Main navigation">
-        <a className="brand" href="/" aria-label="TREVYQO home">
-          <span className="brand-mark">T</span>
-          <span>TREVYQO</span>
+        <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
+          <span className="brand-mark">T</span><span>TREVYQO</span>
         </a>
-        <span className="nav-note">DIGITAL PRODUCTS / PROFESSIONAL SERVICES</span>
+        <div className="nav-actions">
+          <button className={view === "marketplace" ? "nav-link active" : "nav-link"} onClick={() => { setView("marketplace"); setSelectedListing(null); }}>Marketplace</button>
+          {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} onClick={() => setView("orders")}>Orders</button>}
+          {user && <button className={view === "library" ? "nav-link active" : "nav-link"} onClick={() => void openLibrary()}>My library</button>}
+          {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} onClick={() => setView("seller")}>Seller studio</button>}
+          {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
+        </div>
       </nav>
 
-      <section className="hero">
-        <p className="eyebrow">A PRODUCT-FIRST TECHNOLOGY ECOSYSTEM</p>
-        <h1>Make digital work <span>matter.</span></h1>
-        <p className="hero-copy">
-          Discover useful digital products and professional services from
-          independent creators. Clear offers. Real value. Direct delivery.
-        </p>
-        <form className="search-form" onSubmit={submitSearch} role="search">
-          <label className="sr-only" htmlFor="marketplace-search">Search marketplace</label>
-          <input
-            id="marketplace-search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="Search products, templates, services..."
-          />
-          <button type="submit">Search</button>
-        </form>
-        <div className="status-line">
-          <span className="status-dot" />
-          Marketplace catalog
-        </div>
-      </section>
+      {notice && <div className={`global-notice ${notice.kind}`} role="status"><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="Dismiss message">×</button></div>}
 
-      <section className="catalog" aria-labelledby="catalog-title">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">CURATED DISCOVERY</p>
-            <h2 id="catalog-title">Explore the marketplace</h2>
-          </div>
-          <span className="result-count">{listings.length} shown</span>
-        </div>
-
-        <div className="category-list" aria-label="Filter by category">
-          <button
-            className={selectedCategory === null ? "category-chip active" : "category-chip"}
-            onClick={() => selectCategory(null)}
-            type="button"
-          >
-            All categories
-          </button>
-          {categories.map((category) => (
-            <button
-              className={selectedCategory === category.id ? "category-chip active" : "category-chip"}
-              key={category.id}
-              onClick={() => selectCategory(category.id)}
-              type="button"
-            >
-              {category.name}
-            </button>
-          ))}
-        </div>
-
-        {error && (
-          <div className="notice" role="alert">
-            <strong>Marketplace connection unavailable.</strong>
-            <span>{error} Start the backend and apply database migrations to load live listings.</span>
-          </div>
-        )}
-
-        {loading ? (
-          <div className="empty-state" aria-live="polite">Loading marketplace…</div>
-        ) : !error && listings.length === 0 ? (
-          <div className="empty-state">
-            <strong>No published offers yet.</strong>
-            <span>New products and services will appear here after seller and listing review.</span>
-          </div>
-        ) : (
-          <>
-            <div className="listing-grid">
-              {listings.map((listing) => (
-                <article className="listing-card" key={listing.id}>
-                  <div className="listing-art" aria-hidden="true">
-                    <span>{listing.kind === "digital_product" ? "DIGITAL PRODUCT" : "PROFESSIONAL SERVICE"}</span>
-                    <span className="art-symbol">{listing.kind === "digital_product" ? "◇" : "↗"}</span>
-                  </div>
-                  <div className="listing-content">
-                    <div className="listing-meta">
-                      <span>{listing.category_name}</span>
-                      <span>{listing.seller_name}</span>
-                    </div>
-                    <h3>{listing.title}</h3>
-                    <p>{listing.summary}</p>
-                    <div className="listing-bottom">
-                      <strong>{formatPrice(listing.price_minor_units, listing.currency)}</strong>
-                      <span>Published offer</span>
-                    </div>
-                  </div>
-                </article>
-              ))}
+      {view === "marketplace" && !selectedListing && (
+        <>
+          <section className="hero">
+            <p className="eyebrow">A PRODUCT-FIRST TECHNOLOGY ECOSYSTEM</p>
+            <h1>Make digital work <span>matter.</span></h1>
+            <p className="hero-copy">Discover useful digital products and professional services from independent creators. Clear offers. Real value. Secure, verified delivery.</p>
+            <form className="search-form" onSubmit={submitSearch} role="search">
+              <label className="sr-only" htmlFor="marketplace-search">Search marketplace</label>
+              <input id="marketplace-search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search products, templates, services..." />
+              <button type="submit">Search</button>
+            </form>
+            <div className="status-line"><span className="status-dot" /> Live marketplace catalog</div>
+          </section>
+          <section className="catalog" aria-labelledby="catalog-title">
+            <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count">{visibleCount} shown</span></div>
+            <div className="category-list" aria-label="Filter by category">
+              <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
+              {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} key={category.id} onClick={() => { setLoading(true); setSelectedCategory(category.id); }} type="button">{category.name}</button>)}
             </div>
-            {hasMore && (
-              <div className="load-more">
-                <button type="button" onClick={loadMore} disabled={loadingMore}>
-                  {loadingMore ? "Loading…" : "Load more"}
-                </button>
-              </div>
+            {error && <div className="notice" role="alert"><strong>Marketplace connection unavailable.</strong><span>{error}</span><button onClick={() => void loadCatalog(page)}>Retry</button></div>}
+            {loading ? <div className="empty-state" aria-live="polite">Loading marketplace…</div> : !error && listings.length === 0 ? <div className="empty-state"><strong>No published offers yet.</strong><span>New products and services will appear here after seller and listing review.</span></div> : (
+              <>
+                <div className="listing-grid">
+                  {listings.map((listing) => <article className="listing-card" key={listing.id}>
+                    <button className="listing-open" onClick={() => { setSelectedListing(listing); setNotice(null); }} aria-label={`View ${listing.title}`}>
+                      <div className="listing-art"><span>{listing.kind === "digital_product" ? "DIGITAL PRODUCT" : "PROFESSIONAL SERVICE"}</span><span className="art-symbol">{listing.kind === "digital_product" ? "◇" : "↗"}</span></div>
+                      <div className="listing-content"><div className="listing-meta"><span>{listing.category_name}</span><span>{listing.seller_name}</span></div><h3>{listing.title}</h3><p>{listing.summary}</p><div className="listing-bottom"><strong>{formatPrice(listing.price_minor_units, listing.currency)}</strong><span>View details ↗</span></div></div>
+                    </button>
+                  </article>)}
+                </div>
+                {hasMore && <div className="load-more"><button type="button" onClick={() => void loadCatalog(page + 1, true)} disabled={loading}>{loading ? "Loading…" : "Load more"}</button></div>}
+              </>
             )}
-          </>
-        )}
-      </section>
+          </section>
+        </>
+      )}
 
-      <footer>
-        <span>© {new Date().getFullYear()} TREVYQO TECHNOLOGY</span>
-        <span>Built around real utility.</span>
-      </footer>
+      {view === "marketplace" && selectedListing && (
+        <section className="detail-page">
+          <button className="back-link" onClick={() => setSelectedListing(null)}>← Back to marketplace</button>
+          <div className="detail-layout">
+            <div className="detail-main">
+              <div className="detail-art"><span>{selectedListing.kind === "digital_product" ? "DIGITAL PRODUCT" : "PROFESSIONAL SERVICE"}</span><span className="detail-symbol">◇</span></div>
+              <p className="eyebrow">{selectedListing.category_name} · BY {selectedListing.seller_name}</p>
+              <h1 className="detail-title">{selectedListing.title}</h1>
+              <p className="detail-summary">{selectedListing.summary}</p>
+              <div className="detail-description">{selectedListing.description}</div>
+              <div className="trust-list"><span>✓ Seller-reviewed marketplace listing</span><span>✓ Payment verified server-side</span>{selectedListing.kind === "digital_product" && <span>✓ Private file delivery after confirmed payment</span>}</div>
+            </div>
+            <aside className="purchase-panel">
+              <span className="eyebrow">ONE-TIME PURCHASE</span>
+              <strong className="purchase-price">{formatPrice(selectedListing.price_minor_units, selectedListing.currency)}</strong>
+              <p>{selectedListing.kind === "digital_product" ? "Digital delivery becomes available in your library only after verified payment and a successful security scan." : "The seller will coordinate service milestones after the order is confirmed."}</p>
+              <button className="primary-button" onClick={() => void buyListing(selectedListing)} disabled={busy || Boolean(checkoutIssue(selectedListing))}>{busy ? "Preparing secure checkout…" : checkoutIssue(selectedListing) ?? (user ? "Continue to secure checkout" : "Sign in to purchase")}</button>
+              <small>Payment is confirmed by the provider webhook, never by the browser redirect.</small>
+            </aside>
+          </div>
+        </section>
+      )}
+
+      {view === "auth" && (
+        <section className="auth-page">
+          <div className="auth-card">
+            <p className="eyebrow">YOUR TREVYQO ACCOUNT</p><h1 className="panel-title">{authMode === "login" ? "Welcome back." : "Create your account."}</h1>
+            <p className="panel-copy">Access your orders, purchases, and seller workspace.</p>
+            <form className="stack-form" onSubmit={(event) => void handleAuth(event)}>
+              {authMode === "register" && <label>Display name<input name="display_name" required minLength={2} maxLength={80} autoComplete="name" /></label>}
+              <label>Email address<input name="email" type="email" required autoComplete="email" /></label>
+              <label>Password<input name="password" type="password" required minLength={12} maxLength={128} autoComplete={authMode === "login" ? "current-password" : "new-password"} /></label>
+              <button className="primary-button" disabled={busy}>{busy ? "Please wait…" : authMode === "login" ? "Sign in" : "Create account"}</button>
+            </form>
+            <button className="text-button" onClick={() => setAuthMode(authMode === "login" ? "register" : "login")}>{authMode === "login" ? "New to TREVYQO? Create an account" : "Already registered? Sign in"}</button>
+            <p className="fine-print">Passwords must meet the server's password policy. Seller publishing requires separate administrator approval.</p>
+          </div>
+        </section>
+      )}
+
+      {view === "orders" && (
+        <section className="workspace-page">
+          <div className="section-heading"><div><p className="eyebrow">PURCHASE HISTORY</p><h2>Your orders</h2></div><button className="secondary-button" onClick={() => void refreshOrders()}>Refresh status</button></div>
+          <p className="panel-copy">An order is marked paid only after the provider's verified webhook is processed. A checkout redirect alone is not proof of payment.</p>
+          {providerReturnStatus && <div className="payment-state"><strong>Payment provider returned: {providerReturnStatus.replaceAll("_", " ")}</strong><span>This is an untrusted browser navigation result, not a payment confirmation. The order below shows the verified server-side state.</span></div>}
+          {paymentAttempt && <div className="payment-state"><strong>Latest payment attempt: {paymentAttempt.status.replaceAll("_", " ")}</strong><span>{paymentAttempt.failure_code ? `Reference: ${paymentAttempt.failure_code}` : "Check this page again after the provider confirms your payment."}</span></div>}
+          {orders.length === 0 ? <div className="empty-state">No orders found for this account.</div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}>
+            <div className="order-top"><div><span className="eyebrow">ORDER {order.id.slice(0, 8).toUpperCase()}</span><h3>{order.item_title}</h3><span className="muted">Seller: {order.seller_name}</span></div><span className={`status-pill ${order.status}`}>{order.status.replaceAll("_", " ")}</span></div>
+            <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div>
+            {order.status === "awaiting_payment" && <button className="text-button" onClick={() => setNotice({ kind: "info", message: "If a payment attempt is pending or unresolved, do not start another payment. Contact support for reconciliation." })}>Payment help</button>}
+            {(order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product" && <button className="text-button" onClick={() => void openLibrary()}>Open purchased files →</button>}
+          </article>)}</div>}
+        </section>
+      )}
+
+      {view === "library" && (
+        <section className="workspace-page">
+          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => void refreshOrders()}>Refresh</button></div>
+          <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
+          {orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
+            <div><span className="eyebrow">PURCHASED PRODUCT</span><h3>{order.item_title}</h3><span className="muted">Order {order.id.slice(0, 8)} · {formatPrice(order.total_minor_units, order.currency)}</span></div>
+            <div className="asset-list">{(assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No scanned files are available yet. Refresh after seller upload and malware scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
+          </article>)}</div>}
+        </section>
+      )}
+
+      {view === "seller" && (
+        <SellerStudio
+          user={user}
+          categories={categories}
+          listings={sellerListings}
+          assets={sellerAssets}
+          setAssets={setSellerAssets}
+          onRefresh={async () => {
+            const [profile, result] = await Promise.all([getMe(), getSellerListings()]);
+            setUser(profile); setSellerListings(result.results);
+          }}
+          onNotice={setNotice}
+        />
+      )}
+
+      <footer><span>© {new Date().getFullYear()} TREVYQO TECHNOLOGY</span><span>Built around real utility.</span></footer>
     </main>
+  );
+}
+
+function SellerStudio({
+  user, categories, listings, assets, setAssets, onRefresh, onNotice,
+}: {
+  user: UserProfile | null;
+  categories: Category[];
+  listings: Listing[];
+  assets: Record<number, DigitalAsset[]>;
+  setAssets: Dispatch<SetStateAction<Record<number, DigitalAsset[]>>>;
+  onRefresh: () => Promise<void>;
+  onNotice: (notice: Notice | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
+  const [ordersBusy, setOrdersBusy] = useState(false);
+
+  const refreshSellerOrders = useCallback(async () => {
+    setOrdersBusy(true);
+    try {
+      const result = await getSellerOrders();
+      setSellerOrders(result.results);
+    } catch (reason) {
+      onNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setOrdersBusy(false);
+    }
+  }, [onNotice]);
+
+  useEffect(() => {
+    let active = true;
+    getSellerOrders()
+      .then((result) => { if (active) setSellerOrders(result.results); })
+      .catch((reason: unknown) => {
+        if (active) onNotice({ kind: "error", message: messageOf(reason) });
+      });
+    return () => { active = false; };
+  }, [onNotice]);
+
+  useEffect(() => {
+    listings.filter((listing) => listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected"))
+      .forEach((listing) => {
+        if (!assets[listing.id]) {
+          void getListingAssets(listing.id)
+            .then((result) => setAssets((current) => ({ ...current, [listing.id]: result })))
+            .catch(() => setAssets((current) => ({ ...current, [listing.id]: [] })));
+        }
+      });
+  }, [listings, assets, setAssets]);
+
+  async function createOffer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    setBusy(true);
+    try {
+      const listing = await createListing({
+        title: String(form.get("title") ?? "").trim(),
+        summary: String(form.get("summary") ?? "").trim(),
+        description: String(form.get("description") ?? "").trim(),
+        kind: String(form.get("kind")) as Listing["kind"],
+        price_minor_units: Number(form.get("price_minor_units")),
+        currency: String(form.get("currency") ?? "AFN").toUpperCase(),
+        category: Number(form.get("category")),
+      });
+      formElement.reset();
+      onNotice({ kind: "success", message: `Draft created: ${listing.title}. Attach files for digital products, then submit for review.` });
+      await onRefresh();
+    } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadFile(listingId: number, file?: File) {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const asset = await uploadListingAsset(listingId, file);
+      setAssets((current) => ({ ...current, [listingId]: [...(current[listingId] ?? []), asset] }));
+      onNotice({ kind: "success", message: "File uploaded to private quarantine. It is not downloadable until the malware scan succeeds." });
+    } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
+    finally { setBusy(false); }
+  }
+
+  async function handleSubmit(listingId: number) {
+    setBusy(true);
+    try {
+      await submitListing(listingId);
+      onNotice({ kind: "success", message: "Listing submitted for administrator review." });
+      await onRefresh();
+    } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
+    finally { setBusy(false); }
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setProfileBusy(true);
+    try {
+      await updateSellerProfile({
+        display_name: String(form.get("display_name") ?? "").trim(),
+        bio: String(form.get("bio") ?? "").trim(),
+        website_url: String(form.get("website_url") ?? "").trim(),
+      });
+      onNotice({ kind: "success", message: "Seller profile updated." });
+      await onRefresh();
+    } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
+    finally { setProfileBusy(false); }
+  }
+
+  return (
+    <section className="workspace-page">
+      <div className="section-heading"><div><p className="eyebrow">SELLER WORKSPACE</p><h2>Seller studio</h2></div><span className={user?.seller_profile.is_approved ? "status-pill paid" : "status-pill awaiting_payment"}>{user?.seller_profile.is_approved ? "Seller approved" : "Approval pending"}</span></div>
+      <p className="panel-copy">Manage your offers and digital assets. New listings are drafts and are never public until approved and published by marketplace moderation.</p>
+      {!user?.seller_profile.is_approved && <div className="notice"><strong>Seller approval required</strong><span>You can prepare your profile and drafts. Uploading digital assets and submitting offers require administrator approval.</span></div>}
+      <div className="seller-grid">
+        <form className="seller-form" onSubmit={(event) => void saveProfile(event)}>
+          <h3>Seller profile</h3>
+          <label>Display name<input name="display_name" required maxLength={80} defaultValue={user?.seller_profile.display_name ?? ""} /></label>
+          <label>Short bio<textarea name="bio" maxLength={500} rows={3} defaultValue={user?.seller_profile.bio ?? ""} /></label>
+          <label>Website URL<input name="website_url" type="url" maxLength={200} defaultValue={user?.seller_profile.website_url ?? ""} placeholder="https://example.com" /></label>
+          <button className="secondary-button" disabled={profileBusy}>{profileBusy ? "Saving…" : "Save profile"}</button>
+        </form>
+        <form className="seller-form" onSubmit={(event) => void createOffer(event)}>
+          <h3>Create a product or service</h3>
+          <label>Title<input name="title" required maxLength={120} /></label>
+          <label>Short summary<input name="summary" required maxLength={240} /></label>
+          <label>Description<textarea name="description" required maxLength={10000} rows={4} /></label>
+          <div className="form-row"><label>Offer type<select name="kind"><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency"><option value="AFN">AFN</option></select></label></div>
+          <label>Price in minor units<input name="price_minor_units" type="number" min="1" max="99999999" step="1" required placeholder="e.g. 15000 = 150 AFN" /></label>
+          <label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
+          <button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>
+          <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
+        </form>
+      </div>
+      <div className="seller-offers">
+        <div className="section-heading"><h3>Orders received</h3><button className="secondary-button" onClick={() => void refreshSellerOrders()} disabled={ordersBusy}>{ordersBusy ? "Refreshing…" : "Refresh orders"}</button></div>
+        {sellerOrders.length === 0 ? <div className="empty-state">No customer orders received yet.</div> : sellerOrders.map((order) => <article className="seller-offer" key={order.id}>
+          <div className="seller-offer-head"><div><strong>{order.item_title}</strong><span className="muted">Order {order.id.slice(0, 8)} · {new Date(order.created_at).toLocaleString()}</span></div><span className="status-pill">{order.status.replaceAll("_", " ")}</span></div>
+          <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{order.item_kind.replaceAll("_", " ")}</span></div>
+        </article>)}
+      </div>
+      <div className="seller-offers"><h3>Your offers</h3>{listings.length === 0 ? <div className="empty-state">No seller offers found.</div> : listings.map((listing) => <article className="seller-offer" key={listing.id}>
+        <div className="seller-offer-head"><div><strong>{listing.title}</strong><span className="muted">{formatPrice(listing.price_minor_units, listing.currency)} · {listing.kind.replaceAll("_", " ")}</span></div><span className="status-pill">{listing.status.replaceAll("_", " ")}</span></div>
+        {listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected") && <div className="asset-upload"><label>Upload product file<input type="file" disabled={busy || !user?.seller_profile.is_approved} onChange={(event) => void uploadFile(listing.id, event.currentTarget.files?.[0])} /></label><span className="muted">Private storage · up to 50 MiB · malware scan required</span></div>}
+        {(assets[listing.id] ?? []).map((asset) => <span className="asset-status" key={asset.id}>{asset.original_filename}: {asset.scan_status.replaceAll("_", " ")}</span>)}
+        {(listing.status === "draft" || listing.status === "rejected") && <button className="secondary-button" disabled={busy || !user?.seller_profile.is_approved} onClick={() => void handleSubmit(listing.id)}>Submit for review</button>}
+      </article>)}</div>
+    </section>
   );
 }
