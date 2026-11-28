@@ -1,6 +1,7 @@
 import hashlib
 import json
 import logging
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
@@ -101,6 +102,7 @@ def start_hesabpay_attempt(order_id, buyer, idempotency_key):
             .order_by("-created_at")
             .first()
         )
+        stale_initializing = False
         if active:
             if (
                 active.status == PaymentAttempt.Status.PENDING
@@ -109,18 +111,32 @@ def start_hesabpay_attempt(order_id, buyer, idempotency_key):
             ):
                 active.status = PaymentAttempt.Status.EXPIRED
                 active.save(update_fields=["status", "updated_at"])
+            elif (
+                active.status == PaymentAttempt.Status.INITIALIZING
+                and active.created_at <= timezone.now() - timedelta(minutes=2)
+            ):
+                active.status = PaymentAttempt.Status.UNKNOWN
+                active.failure_code = "stale_initialization_requires_reconciliation"
+                active.save(update_fields=["status", "failure_code", "updated_at"])
+                stale_initializing = True
             else:
                 raise PaymentConflict(
                     "An existing payment attempt is active or requires reconciliation."
                 )
 
-        attempt = PaymentAttempt.objects.create(
-            order=order,
-            provider=PaymentAttempt.Provider.HESABPAY,
-            status=PaymentAttempt.Status.INITIALIZING,
-            idempotency_key=idempotency_key,
-            amount_minor_units=order.total_minor_units,
-            currency=order.currency,
+        if not stale_initializing:
+            attempt = PaymentAttempt.objects.create(
+                order=order,
+                provider=PaymentAttempt.Provider.HESABPAY,
+                status=PaymentAttempt.Status.INITIALIZING,
+                idempotency_key=idempotency_key,
+                amount_minor_units=order.total_minor_units,
+                currency=order.currency,
+            )
+
+    if stale_initializing:
+        raise PaymentConflict(
+            "A previous payment session may have been created. Reconcile it before retrying."
         )
 
     try:
