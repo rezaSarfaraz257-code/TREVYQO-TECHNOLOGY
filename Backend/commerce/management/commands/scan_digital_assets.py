@@ -29,9 +29,9 @@ class Command(BaseCommand):
         candidates = list(
             DigitalAsset.objects.filter(
                 Q(scan_status=DigitalAsset.ScanStatus.PENDING)
-                | Q(
-                    scan_status=DigitalAsset.ScanStatus.SCANNING,
-                    scan_started_at__lt=stale_before,
+                | (
+                    Q(scan_status=DigitalAsset.ScanStatus.SCANNING)
+                    & (Q(scan_started_at__lt=stale_before) | Q(scan_started_at__isnull=True))
                 )
             ).order_by("created_at").values_list("id", flat=True)[:limit]
         )
@@ -44,8 +44,10 @@ class Command(BaseCommand):
                     asset.scan_status == DigitalAsset.ScanStatus.PENDING
                     or (
                         asset.scan_status == DigitalAsset.ScanStatus.SCANNING
-                        and asset.scan_started_at
-                        and asset.scan_started_at < stale_before
+                        and (
+                            asset.scan_started_at is None
+                            or asset.scan_started_at < stale_before
+                        )
                     )
                 )
                 if not reclaimable or not asset.is_active:
