@@ -126,6 +126,9 @@ class LedgerAccountAdmin(admin.ModelAdmin):
     search_fields = ("id", "seller__display_name")
     readonly_fields = ("id", "account_type", "seller", "currency", "created_at")
 
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgeraccount")
+
     def has_add_permission(self, request):
         return False
 
@@ -151,6 +154,9 @@ class LedgerJournalAdmin(admin.ModelAdmin):
         "currency", "description", "created_at",
     )
 
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgerjournal")
+
     def has_add_permission(self, request):
         return False
 
@@ -167,6 +173,9 @@ class LedgerEntryAdmin(admin.ModelAdmin):
     list_filter = ("side", "account__account_type", "account__currency")
     search_fields = ("id", "journal__id", "journal__provider_transaction_id")
     readonly_fields = ("id", "journal", "account", "side", "amount_minor_units", "created_at")
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.has_perm("commerce.view_ledgerentry")
 
     def has_add_permission(self, request):
         return False
