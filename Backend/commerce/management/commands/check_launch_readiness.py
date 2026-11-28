@@ -2,9 +2,11 @@ import secrets
 import subprocess
 
 from django.conf import settings
-from django.core.files.storage import default_storage
-from django.core.management.base import BaseCommand
+from django.core.files.base import ContentFile
+from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
+
+from commerce.models import DigitalAsset
 
 
 class Command(BaseCommand):
@@ -39,13 +41,14 @@ class Command(BaseCommand):
         )
 
         if settings.PRIVATE_ASSET_STORAGE_BACKEND == "s3" and settings.PRIVATE_ASSET_STORAGE_BUCKET:
+            storage = DigitalAsset._meta.get_field("file").storage
             probe_name = f"launch-readiness-probes/{secrets.token_hex(16)}.txt"
             saved_name = None
             try:
-                saved_name = default_storage.save(probe_name, __import__("django.core.files.base", fromlist=["ContentFile"]).ContentFile(b"trevyqo-storage-probe"))
-                with default_storage.open(saved_name, "rb") as stored:
+                saved_name = storage.save(probe_name, ContentFile(b"trevyqo-storage-probe"))
+                with storage.open(saved_name, "rb") as stored:
                     round_trip_ok = stored.read() == b"trevyqo-storage-probe"
-                default_storage.delete(saved_name)
+                storage.delete(saved_name)
                 saved_name = None
                 record("private_s3_round_trip", round_trip_ok, "Temporary object write/read/delete completed.")
             except Exception as exc:
@@ -100,4 +103,4 @@ class Command(BaseCommand):
             "security review, or accounting approval."
         )
         if failed:
-            raise SystemExit(1)
+            raise CommandError("Production launch readiness checks failed.")
