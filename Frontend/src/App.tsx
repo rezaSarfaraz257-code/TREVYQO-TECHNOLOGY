@@ -343,7 +343,8 @@ function SellerStudio({
 
   async function createOffer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     setBusy(true);
     try {
       const listing = await createListing({
@@ -355,7 +356,7 @@ function SellerStudio({
         currency: String(form.get("currency") ?? "AFN").toUpperCase(),
         category: Number(form.get("category")),
       });
-      event.currentTarget.reset();
+      formElement.reset();
       onNotice({ kind: "success", message: `Draft created: ${listing.title}. Attach files for digital products, then submit for review.` });
       await onRefresh();
     } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
