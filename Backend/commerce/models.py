@@ -246,6 +246,89 @@ class PaymentEvent(models.Model):
 
 
 
+
+class RefundRequest(models.Model):
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Requested"
+        APPROVED = "approved", "Approved for manual provider processing"
+        REJECTED = "rejected", "Rejected"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.OneToOneField(
+        Order, on_delete=models.PROTECT, related_name="refund_request"
+    )
+    payment_attempt = models.ForeignKey(
+        PaymentAttempt, on_delete=models.PROTECT, related_name="refund_requests"
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="refund_requests"
+    )
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        null=True, blank=True, related_name="reviewed_refund_requests"
+    )
+    amount_minor_units = models.PositiveBigIntegerField()
+    currency = models.CharField(max_length=3)
+    idempotency_key = models.CharField(max_length=64)
+    reason = models.CharField(max_length=500)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.REQUESTED, db_index=True
+    )
+    review_note = models.CharField(max_length=500, blank=True)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-requested_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["requested_by", "idempotency_key"],
+                name="uniq_refund_requester_idem_key",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount_minor_units__gt=0),
+                name="refund_request_amount_positive",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "requested_at"], name="refund_status_date_idx"),
+        ]
+
+    def __str__(self):
+        return f"Refund request {self.id} ({self.status})"
+
+
+class RefundReviewEvent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    refund_request = models.ForeignKey(
+        RefundRequest, on_delete=models.PROTECT, related_name="review_events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="refund_review_events"
+    )
+    decision = models.CharField(max_length=16, choices=[
+        ("approved", "Approved"),
+        ("rejected", "Rejected"),
+    ])
+    note = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Refund review events are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Refund review events cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.decision} refund {self.refund_request_id}"
+
+
+
 class LedgerAccount(models.Model):
     class AccountType(models.TextChoices):
         PROVIDER_CLEARING = "provider_clearing", "Provider clearing"
