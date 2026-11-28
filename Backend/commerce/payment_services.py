@@ -382,11 +382,11 @@ def process_hesabpay_webhook(payload):
                     order.status = Order.Status.PAID
                     order.save(update_fields=["status", "updated_at"])
                     result = PaymentEvent.ProcessingResult.ACCEPTED
-                elif attempt.status == PaymentAttempt.Status.SUCCEEDED:
-                    # A second, distinct provider transaction on an already
-                    # settled attempt is an additional-payment exception. Keep
-                    # the original successful transaction immutable: changing
-                    # it would detach the ledger journal from its source proof.
+                elif attempt.provider_transaction_id:
+                    # A second, distinct provider transaction on an attempt
+                    # already bound to a provider transaction is an exception.
+                    # Keep the original identity immutable: changing it could
+                    # detach a ledger journal or review record from its evidence.
                     logger.error(
                         "HesabPay reported a second successful transaction for settled attempt %s.",
                         attempt.id,
@@ -405,7 +405,7 @@ def process_hesabpay_webhook(payload):
                         ]
                     )
                     post_hesabpay_order_payment(order, attempt)
-                elif attempt.status != PaymentAttempt.Status.SUCCEEDED:
+                elif not attempt.provider_transaction_id or attempt.status != PaymentAttempt.Status.SUCCEEDED:
                     attempt.save(
                         update_fields=[
                             "status", "provider_transaction_id", "provider_session_id",
