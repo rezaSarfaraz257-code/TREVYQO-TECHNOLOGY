@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from api.models import Category, Listing, SellerProfile
 from commerce.ledger_services import post_hesabpay_order_payment
-from commerce.models import LedgerEntry, Order, PaymentAttempt
+from commerce.models import LedgerAccount, LedgerEntry, Order, PaymentAttempt
 
 User = get_user_model()
 
@@ -81,6 +81,42 @@ class FinancialLedgerAuditTests(TestCase):
         Order.objects.filter(pk=self.order.pk).update(unit_price_minor_units=2600)
         report = self.audit()
         self.assertIn("order_gross_mismatch", report["journals"][0]["issues"])
+
+    def test_wrong_seller_payable_account_owner_is_detected(self):
+        other_user = User.objects.create_user(
+            username="audit-other-seller@example.com",
+            email="audit-other-seller@example.com",
+            password="Safe-Unique-Password-91!",
+        )
+        from api.models import SellerProfile
+        other_seller = SellerProfile.objects.create(
+            user=other_user, display_name="Other Audit Seller", is_approved=True
+        )
+        wrong_account = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
+            seller=other_seller,
+            currency="AFN",
+        )
+        LedgerEntry.objects.filter(
+            journal=self.journal,
+            account__account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
+        ).update(account=wrong_account)
+
+        report = self.audit()
+        self.assertIn(
+            "seller_payable_account_owner_mismatch",
+            report["journals"][0]["issues"],
+        )
+
+    def test_payment_attempt_transaction_reference_mismatch_is_detected(self):
+        PaymentAttempt.objects.filter(pk=self.attempt.pk).update(
+            provider_transaction_id="different-provider-transaction"
+        )
+        report = self.audit()
+        self.assertIn(
+            "payment_attempt_transaction_mismatch",
+            report["journals"][0]["issues"],
+        )
 
     def test_invalid_limit_is_rejected(self):
         with self.assertRaises(Exception):
