@@ -94,6 +94,12 @@ class FinancialLedgerTests(TestCase):
         )
         self.assertEqual(debit, 2500)
         self.assertEqual(credit, 2500)
+        with self.assertRaises(Exception):
+            journal.description = "tampered"
+            journal.save()
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        with self.assertRaises(Exception):
+            entry.delete()
 
     def test_zero_fee_uses_two_lines_and_keeps_full_seller_payable(self):
         from commerce.ledger_services import post_hesabpay_order_payment
