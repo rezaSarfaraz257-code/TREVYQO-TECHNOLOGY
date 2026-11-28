@@ -71,7 +71,7 @@ class Command(BaseCommand):
                         integrity_errors += 1
                     else:
                         result = subprocess.run(
-                            [binary, "--no-summary", temporary.name],
+                            [binary, "--no-summary", "--fdpass", temporary.name],
                             capture_output=True,
                             text=True,
                             timeout=timeout,
