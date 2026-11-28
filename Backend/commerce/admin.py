@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Order
+from .models import AssetDownload, DigitalAsset, Order, PaymentAttempt, PaymentEvent
 
 
 @admin.register(Order)
@@ -24,8 +24,6 @@ class OrderAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         return False
 
-
-from .models import AssetDownload, DigitalAsset, PaymentAttempt, PaymentEvent
 
 
 @admin.register(DigitalAsset)
