@@ -1,4 +1,4 @@
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from rest_framework import permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,8 +21,8 @@ class SellerLedgerSummaryView(APIView):
             account__account_type=LedgerAccount.AccountType.SELLER_PAYABLE,
         )
         balances = entries.aggregate(
-            credits=Sum("amount_minor_units", filter=__import__("django.db.models", fromlist=["Q"]).Q(side=LedgerEntry.Side.CREDIT)),
-            debits=Sum("amount_minor_units", filter=__import__("django.db.models", fromlist=["Q"]).Q(side=LedgerEntry.Side.DEBIT)),
+            credits=Sum("amount_minor_units", filter=Q(side=LedgerEntry.Side.CREDIT)),
+            debits=Sum("amount_minor_units", filter=Q(side=LedgerEntry.Side.DEBIT)),
         )
         credit_total = balances["credits"] or 0
         debit_total = balances["debits"] or 0
