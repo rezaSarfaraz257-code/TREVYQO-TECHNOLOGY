@@ -14,6 +14,12 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+function checkoutIssue(listing: Listing) {
+  if (listing.currency !== "AFN") return "HesabPay checkout currently supports AFN listings only.";
+  if (listing.price_minor_units > 99999999) return "This offer exceeds the current HesabPay checkout limit of 999,999.99 AFN.";
+  return null;
+}
+
 function makeIdempotencyKey() {
   return `web-${crypto.randomUUID()}`;
 }
@@ -156,6 +162,11 @@ export default function App() {
   }
 
   async function buyListing(listing: Listing) {
+    const checkoutBlocker = checkoutIssue(listing);
+    if (checkoutBlocker) {
+      setNotice({ kind: "info", message: checkoutBlocker });
+      return;
+    }
     if (!user) {
       setSelectedListing(listing);
       setView("auth");
@@ -272,7 +283,7 @@ export default function App() {
               <span className="eyebrow">ONE-TIME PURCHASE</span>
               <strong className="purchase-price">{formatPrice(selectedListing.price_minor_units, selectedListing.currency)}</strong>
               <p>{selectedListing.kind === "digital_product" ? "Digital delivery becomes available in your library only after verified payment and a successful security scan." : "The seller will coordinate service milestones after the order is confirmed."}</p>
-              <button className="primary-button" onClick={() => void buyListing(selectedListing)} disabled={busy}>{busy ? "Preparing secure checkout…" : user ? "Continue to secure checkout" : "Sign in to purchase"}</button>
+              <button className="primary-button" onClick={() => void buyListing(selectedListing)} disabled={busy || Boolean(checkoutIssue(selectedListing))}>{busy ? "Preparing secure checkout…" : checkoutIssue(selectedListing) ?? (user ? "Continue to secure checkout" : "Sign in to purchase")}</button>
               <small>Payment is confirmed by the provider webhook, never by the browser redirect.</small>
             </aside>
           </div>
@@ -462,8 +473,8 @@ function SellerStudio({
           <label>Title<input name="title" required maxLength={120} /></label>
           <label>Short summary<input name="summary" required maxLength={240} /></label>
           <label>Description<textarea name="description" required maxLength={10000} rows={4} /></label>
-          <div className="form-row"><label>Offer type<select name="kind"><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency"><option value="AFN">AFN</option><option value="USD">USD</option></select></label></div>
-          <label>Price in minor units<input name="price_minor_units" type="number" min="1" step="1" required placeholder="e.g. 15000 = 150 AFN if currency uses 2 decimals" /></label>
+          <div className="form-row"><label>Offer type<select name="kind"><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency"><option value="AFN">AFN</option></select></label></div>
+          <label>Price in minor units<input name="price_minor_units" type="number" min="1" max="99999999" step="1" required placeholder="e.g. 15000 = 150 AFN" /></label>
           <label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
           <button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>
           <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
