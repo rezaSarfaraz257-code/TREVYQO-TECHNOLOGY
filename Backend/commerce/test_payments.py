@@ -68,7 +68,7 @@ class HesabPayPaymentTests(TestCase):
             unit_price_minor_units=listing.price_minor_units,
             quantity=1,
             currency=currency,
-            idempotency_key="initial-order-001",
+            idempotency_key=f"initial-order-{currency}",
         )
 
     def session(self):
