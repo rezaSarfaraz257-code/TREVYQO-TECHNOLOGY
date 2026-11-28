@@ -395,8 +395,14 @@ function SellerStudio({
   }, [onNotice]);
 
   useEffect(() => {
-    void refreshSellerOrders();
-  }, [refreshSellerOrders]);
+    let active = true;
+    getSellerOrders()
+      .then((result) => { if (active) setSellerOrders(result.results); })
+      .catch((reason: unknown) => {
+        if (active) onNotice({ kind: "error", message: messageOf(reason) });
+      });
+    return () => { active = false; };
+  }, [onNotice]);
 
   useEffect(() => {
     listings.filter((listing) => listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected"))
