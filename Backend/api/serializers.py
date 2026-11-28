@@ -30,6 +30,15 @@ class RegistrationSerializer(serializers.Serializer):
         SellerProfile.objects.create(user=user, display_name=validated_data["display_name"].strip())
         return user
 
+    def to_representation(self, instance):
+        profile = instance.seller_profile
+        return {
+            "id": instance.id,
+            "email": instance.email,
+            "display_name": profile.display_name,
+            "seller_approved": profile.is_approved,
+        }
+
 
 class SellerProfileSerializer(serializers.ModelSerializer):
     class Meta:
