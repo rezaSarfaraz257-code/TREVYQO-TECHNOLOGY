@@ -59,7 +59,18 @@ class InvalidWebhookSignature(PaymentFlowError):
     code = "invalid_signature"
 
 
+def _ensure_live_payments_allowed():
+    if (
+        settings.HESABPAY_ENVIRONMENT == "production"
+        and not getattr(settings, "HESABPAY_LIVE_PAYMENTS_ENABLED", False)
+    ):
+        raise PaymentConfiguration(
+            "Live HesabPay payments are disabled pending explicit production launch approval."
+        )
+
+
 def start_hesabpay_attempt(order_id, buyer, idempotency_key):
+    _ensure_live_payments_allowed()
     if not settings.HESABPAY_API_KEY:
         raise PaymentConfiguration("HesabPay merchant credentials are not configured.")
 
@@ -227,6 +238,8 @@ def process_hesabpay_webhook(payload):
         if payload.get("test") is not True or not payload.get("validation_id"):
             raise InvalidWebhook("Webhook validation challenge is malformed.")
         return {"success": True, "validation": True}
+
+    _ensure_live_payments_allowed()
 
     reference = _attempt_reference(payload.get("user_id"))
     transaction_id = payload.get("transaction_id")
