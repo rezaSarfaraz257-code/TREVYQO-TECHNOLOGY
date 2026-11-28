@@ -147,7 +147,10 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     let message = `Request failed (${response.status}).`;
     try {
       const payload = (await response.json()) as { detail?: string; code?: string; [key: string]: unknown };
-      message = payload.detail ?? Object.values(payload).flatMap((value) => Array.isArray(value) ? value : [value]).find((value) => typeof value === "string") as string ?? message;
+      const firstMessage = Object.values(payload)
+        .flatMap((value) => Array.isArray(value) ? value : [value])
+        .find((value): value is string => typeof value === "string");
+      message = payload.detail ?? firstMessage ?? message;
     } catch {
       // Keep the status-based message when the response is not JSON.
     }
