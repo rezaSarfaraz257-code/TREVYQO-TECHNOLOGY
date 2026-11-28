@@ -34,6 +34,8 @@ def validate_production_security_settings(
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "django-insecure-local-development-only-change-before-deploying")
 DEBUG = env_bool("DJANGO_DEBUG", False)
+
+
 def parse_allowed_hosts(raw_value: str | None, *, debug: bool) -> list[str]:
     """Use local defaults only in development; production must declare its hosts."""
     value = raw_value if raw_value is not None else ("localhost,127.0.0.1" if debug else "")
