@@ -11,7 +11,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from api.models import Category, Listing, SellerProfile
-from commerce.models import DigitalAsset, Order, PaymentAttempt
+from commerce.models import DigitalAsset, Order, PaymentAttempt, PaymentEvent
 from commerce.storage import PrivateAssetStorage
 
 User = get_user_model()
@@ -147,3 +147,91 @@ class CommerceOperationsTests(TestCase):
 
         self.assertEqual(report["asset_scanning"]["stale_count"], 1)
         self.assertEqual(report["asset_scanning"]["items"][0]["asset_id"], str(asset.id))
+
+
+    @patch("commerce.management.commands.reconcile_hesabpay_attempts.get_transaction_detail")
+    def test_provider_lookup_is_read_only_and_only_reports_manual_candidate(self, lookup):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.REVIEW_REQUIRED,
+            idempotency_key="ops-reconcile-0001",
+            amount_minor_units=2500,
+            currency="AFN",
+            failure_code="merchant_transfer_requires_reconciliation",
+        )
+        PaymentEvent.objects.create(
+            attempt=attempt,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            event_type="payment_failure",
+            merchant_reference=str(attempt.id),
+            transaction_id="txn-reconcile-001",
+            amount_minor_units=2500,
+            payload_sha256="a" * 64,
+            signature_verified=True,
+        )
+        lookup.return_value = {
+            "hesab_transaction_id": "txn-reconcile-001",
+            "to_account_number": "merchant-123",
+            "amount": "25.00",
+            "status": 1,
+        }
+
+        output = StringIO()
+        with override_settings(
+            HESABPAY_API_KEY="sandbox-server-key",
+            HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
+        ):
+            call_command("reconcile_hesabpay_attempts", "--format", "json", stdout=output)
+
+        report = json.loads(output.getvalue())
+        self.assertTrue(report["read_only"])
+        self.assertEqual(report["automatic_payment_state_changes"], 0)
+        self.assertEqual(report["items"][0]["decision"], "candidate_for_manual_confirmation")
+        self.assertTrue(report["items"][0]["receiver_account_verified"])
+        lookup.assert_called_once_with("txn-reconcile-001")
+        attempt.refresh_from_db()
+        self.order.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+
+    @patch("commerce.management.commands.reconcile_hesabpay_attempts.get_transaction_detail")
+    def test_provider_lookup_does_not_confirm_amount_or_receiver_mismatch(self, lookup):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.UNKNOWN,
+            idempotency_key="ops-reconcile-0002",
+            amount_minor_units=2500,
+            currency="AFN",
+        )
+        PaymentEvent.objects.create(
+            attempt=attempt,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            event_type="payment_failure",
+            merchant_reference=str(attempt.id),
+            transaction_id="txn-reconcile-002",
+            amount_minor_units=2500,
+            payload_sha256="b" * 64,
+            signature_verified=True,
+        )
+        lookup.return_value = {
+            "hesab_transaction_id": "txn-reconcile-002",
+            "to_account_number": "different-account",
+            "amount": "24.00",
+            "status": 1,
+        }
+
+        output = StringIO()
+        with override_settings(
+            HESABPAY_API_KEY="sandbox-server-key",
+            HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-123",
+        ):
+            call_command("reconcile_hesabpay_attempts", "--format", "json", stdout=output)
+
+        item = json.loads(output.getvalue())["items"][0]
+        self.assertEqual(item["decision"], "manual_review_required")
+        self.assertFalse(item["receiver_account_verified"])
+        self.assertFalse(item["matches_order_amount_snapshot"])
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.status, PaymentAttempt.Status.UNKNOWN)
