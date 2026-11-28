@@ -314,23 +314,19 @@ def process_hesabpay_webhook(payload):
                     raise InvalidWebhook(
                         "Provider transaction reference conflicts with a previously recorded event type."
                     )
-                if (
-                    amount_minor is not None
-                    and duplicate.amount_minor_units is not None
-                    and amount_minor != duplicate.amount_minor_units
-                ):
+                if amount_minor != duplicate.amount_minor_units:
                     raise InvalidWebhook(
                         "Provider transaction reference conflicts with the previously recorded amount."
                     )
-                if (
-                    session_id
-                    and duplicate.session_id
-                    and session_id != duplicate.session_id
-                ):
+                if session_id != duplicate.session_id:
                     raise InvalidWebhook(
                         "Provider transaction reference conflicts with the previously recorded session."
                     )
-                failure_stage = str(payload.get("failure_stage") or "")[:64]
+                failure_stage = (
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                )
                 if duplicate.failure_stage != failure_stage:
                     raise InvalidWebhook(
                         "Provider transaction reference conflicts with the previously recorded failure stage."
@@ -365,7 +361,11 @@ def process_hesabpay_webhook(payload):
                 if result == PaymentEvent.ProcessingResult.ACCEPTED:
                     post_hesabpay_order_payment(order, attempt)
             else:
-                failure_stage = str(payload.get("failure_stage") or "")[:64]
+                failure_stage = (
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                )
                 if order.status == Order.Status.PAID or attempt.status == PaymentAttempt.Status.SUCCEEDED:
                     result = PaymentEvent.ProcessingResult.IGNORED
                 elif attempt.status == PaymentAttempt.Status.REVIEW_REQUIRED:
@@ -424,23 +424,19 @@ def process_hesabpay_webhook(payload):
                 raise InvalidWebhook(
                     "Provider transaction reference conflicts with a previously recorded event type."
                 ) from exc
-            if (
-                amount_minor is not None
-                and duplicate.amount_minor_units is not None
-                and amount_minor != duplicate.amount_minor_units
-            ):
+            if amount_minor != duplicate.amount_minor_units:
                 raise InvalidWebhook(
                     "Provider transaction reference conflicts with the previously recorded amount."
                 ) from exc
-            if (
-                session_id
-                and duplicate.session_id
-                and session_id != duplicate.session_id
-            ):
+            if session_id != duplicate.session_id:
                 raise InvalidWebhook(
                     "Provider transaction reference conflicts with the previously recorded session."
                 ) from exc
-            failure_stage = str(payload.get("failure_stage") or "")[:64]
+            failure_stage = (
+                str(payload.get("failure_stage") or "")[:64]
+                if event_type == "payment_failure"
+                else ""
+            )
             if duplicate.failure_stage != failure_stage:
                 raise InvalidWebhook(
                     "Provider transaction reference conflicts with the previously recorded failure stage."
