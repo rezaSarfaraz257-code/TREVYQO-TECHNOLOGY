@@ -220,6 +220,10 @@ export function getOrders() {
   return request<Page<Order>>("/orders/?role=buyer");
 }
 
+export function getPaymentAttempts(orderId: string) {
+  return request<PaymentAttempt[]>(`/orders/${orderId}/payments/`);
+}
+
 export function getSellerOrders() {
   return request<Page<Order>>("/orders/?role=seller");
 }
