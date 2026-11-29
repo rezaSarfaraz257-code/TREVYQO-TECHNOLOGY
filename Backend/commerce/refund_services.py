@@ -355,8 +355,8 @@ def reconcile_unknown_refund_execution(*, execution_id, actor, provider_refund_t
     execution = RefundExecution.objects.select_related("refund_request").filter(pk=execution_id).first()
     if execution is None:
         raise RefundWorkflowError("Refund execution was not found.")
-    if execution.status != RefundExecution.Status.UNKNOWN:
-        raise RefundConflict("Only an outcome-unknown refund execution can be reconciled.")
+    if execution.status not in {RefundExecution.Status.UNKNOWN, RefundExecution.Status.EXECUTING}:
+        raise RefundConflict("Only an executing or outcome-unknown refund can be reconciled.")
     if execution.refund_request.requested_by_id == actor.id:
         raise RefundWorkflowError("A requester cannot reconcile their own refund.")
     if execution.provider_refund_transaction_id and execution.provider_refund_transaction_id != provider_refund_transaction_id:
@@ -390,18 +390,23 @@ def reconcile_unknown_refund_execution(*, execution_id, actor, provider_refund_t
     # ledger posting fails, a later reconciliation can safely reuse this ID.
     with transaction.atomic():
         locked = RefundExecution.objects.select_for_update().get(pk=execution_id)
-        if locked.status != RefundExecution.Status.UNKNOWN:
+        if locked.status not in {RefundExecution.Status.UNKNOWN, RefundExecution.Status.EXECUTING}:
             raise RefundConflict("Refund execution state changed during reconciliation.")
         if locked.provider_refund_transaction_id and locked.provider_refund_transaction_id != provider_refund_transaction_id:
             raise RefundConflict("A different provider refund transaction is already recorded.")
         if not locked.provider_refund_transaction_id:
             locked.provider_refund_transaction_id = provider_refund_transaction_id
-            locked.provider_message = "Provider refund confirmed; local ledger reversal pending."
-            locked.save(update_fields=["provider_refund_transaction_id", "provider_message"])
-            RefundExecutionEvent.objects.create(
-                execution=locked, actor=actor, status=RefundExecution.Status.UNKNOWN,
-                message="Staff reconciled a successful provider refund; ledger reversal is pending.",
-            )
+        if locked.status == RefundExecution.Status.EXECUTING:
+            locked.status = RefundExecution.Status.UNKNOWN
+            locked.completed_at = timezone.now()
+        locked.provider_message = "Provider refund confirmed; local ledger reversal pending."
+        locked.save(update_fields=[
+            "status", "provider_refund_transaction_id", "provider_message", "completed_at"
+        ])
+        RefundExecutionEvent.objects.create(
+            execution=locked, actor=actor, status=RefundExecution.Status.UNKNOWN,
+            message="Staff reconciled a successful provider refund; ledger reversal is pending.",
+        )
 
     try:
         with transaction.atomic():
