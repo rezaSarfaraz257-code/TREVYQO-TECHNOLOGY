@@ -1,3 +1,5 @@
+import base64
+import os
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -5,6 +7,8 @@ from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 import httpx
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -251,3 +255,53 @@ def get_transaction_detail(transaction_id):
     if not isinstance(returned_id, str) or returned_id != transaction_id:
         raise HesabPayProtocolError("HesabPay transaction identifier did not match the request.")
     return details
+
+
+
+def encrypt_receiver_pin(pin):
+    """Encrypt a receiver PIN using HesabPay's documented AES-256-CBC format."""
+    if not isinstance(pin, str) or not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 32:
+        raise HesabPayConfigurationError("Receiver wallet PIN must contain 4 to 32 ASCII digits.")
+    api_key = _api_key()
+    key = api_key.encode("utf-8")[:32].ljust(32, bytes(1))
+    iv = os.urandom(16)
+    padder = padding.PKCS7(algorithms.AES.block_size).padder()
+    padded = padder.update(pin.encode("utf-8")) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    ciphertext = encryptor.update(padded) + encryptor.finalize()
+    return base64.b64encode(iv + ciphertext).decode("ascii")
+
+
+def refund_transaction(transaction_id, receiver_pin):
+    if not isinstance(transaction_id, str) or not transaction_id or len(transaction_id) > 128:
+        raise HesabPayProtocolError("HesabPay transaction identifier is invalid.")
+    encrypted_pin = encrypt_receiver_pin(receiver_pin)
+    data = _request(
+        "POST",
+        "/api/v1/hesab/refund/transaction",
+        {
+            "hesab_transaction_id": transaction_id,
+            "pin": encrypted_pin,
+        },
+    )
+    success = data.get("success")
+    status_code = data.get("status_code")
+    refund_id = data.get("transaction_id")
+    if success is False:
+        raise HesabPayRejected("HesabPay rejected the refund request.")
+    if (
+        success is not True
+        or isinstance(status_code, bool)
+        or status_code != 10
+        or not isinstance(refund_id, str)
+        or not refund_id
+        or len(refund_id) > 128
+    ):
+        # The provider may have executed the refund even if its response cannot
+        # be interpreted. The caller must persist an unknown outcome, never retry.
+        raise HesabPayProtocolError("HesabPay refund result could not be confirmed.")
+    return {
+        "transaction_id": refund_id,
+        "message": str(data.get("message") or "Refund successful")[:240],
+    }
+

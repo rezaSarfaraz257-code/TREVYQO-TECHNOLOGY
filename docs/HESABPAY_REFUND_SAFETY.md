@@ -30,7 +30,7 @@ HesabPay specifies AES-256-CBC with PKCS#7 padding:
 3. Encrypt the UTF-8 PIN with AES-256-CBC and PKCS#7 padding.
 4. Base64-encode the concatenation `IV || ciphertext`.
 
-The raw PIN must never be stored in the database, sent to the browser, included in a URL, written to logs/traces, placed in command-line arguments, or retained in a task payload. The API key must remain server-side. Collect a PIN only through a purpose-built, access-controlled server-side operation using a protected input channel; clear it from memory as soon as practical. Do not build or enable a refund execution endpoint until the encryption dependency, secret lifecycle, access controls, audit trail, and operational procedure have been reviewed.
+The raw PIN must never be stored in the database, returned in an API response, placed in a URL, written to logs/traces, stored in browser storage, included in analytics, placed in command-line arguments, or retained in a task payload. The staff-only execution API accepts it only in the HTTPS request body, removes it from the parsed request payload immediately, encrypts it server-side, and never returns it. The API key remains server-side.
 
 ## Mandatory execution controls
 
@@ -67,3 +67,19 @@ The state machine must distinguish at least: requested, approved, executing, suc
 - Encrypt PIN: https://docs.hesab.com/api-reference/encrypt-pin/
 - Check Transaction: https://docs.hesab.com/api-reference/check-transaction/
 - Check and Refund Transactions: https://docs.hesab.com/quickstart/check-and-refund-transactions/
+
+
+## Implemented sandbox execution boundary
+
+The backend now exposes:
+
+- `POST /api/v1/staff/refunds/{refund_id}/execute/` — one-shot execution for an approved refund. Requires staff authorization and a PIN in the HTTPS body. No PIN is persisted or echoed.
+- `POST /api/v1/staff/refund-executions/{execution_id}/reconcile/` — recovery for an outcome-unknown execution or one left in `executing` after a worker interruption. The operator supplies a refund transaction ID obtained from HesabPay; the backend verifies that the provider transaction was sent by the configured merchant, has the configured success status, and matches the exact refund amount. This route never submits a second refund.
+
+Execution is disabled by default and refuses any non-sandbox environment. Required backend-only settings are `HESABPAY_REFUNDS_ENABLED=true`, `HESABPAY_API_KEY` (sandbox key), `HESABPAY_MERCHANT_ACCOUNT_NUMBER`, `HESABPAY_SUCCESS_TRANSACTION_STATUS` (exact value confirmed for the merchant account), and `HESABPAY_RECEIVED_AMOUNT_MATCH_MODE=checkout_total`. Do not guess the provider status mapping. Obtain it from a confirmed sandbox transaction.
+
+Before the provider request, the backend checks the original transaction ID, receiving merchant account, exact provider status, and received amount. After provider-confirmed success it posts a separate, immutable reversal journal with inverse debit/credit legs and marks the order refunded. The original payment journal remains untouched.
+
+A timeout, malformed response, or local reversal failure becomes `unknown`; a process interruption can leave the durable state as `executing`. Both states block automatic resubmission and require provider-side reconciliation. If the provider did refund but the local reversal failed, use the reconcile route after obtaining the refund transaction ID from the provider. If the provider did not refund, do not repeat the request until the original transaction and provider refund history have been reconciled and an authorized operator has resolved the uncertain execution.
+
+The test suite mocks provider responses and validates encryption, state transitions, one-shot behavior, and reversal accounting. **It is not a live Sandbox transaction.** Keep the feature disabled until the operator has configured the sandbox secrets and completed the end-to-end provider test.

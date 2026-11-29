@@ -1,4 +1,5 @@
 from unittest import skipUnless
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -17,6 +18,8 @@ from commerce.models import (
     PaymentAttempt,
     RefundRequest,
     RefundReviewEvent,
+    RefundExecution,
+    LedgerReversalJournal,
 )
 
 User = get_user_model()
@@ -292,3 +295,184 @@ class RefundWorkflowTests(TestCase):
                     actor=self.staff,
                     decision="pending",
                 )
+
+
+    @override_settings(
+        HESABPAY_REFUNDS_ENABLED=True,
+        HESABPAY_ENVIRONMENT="sandbox",
+        HESABPAY_API_KEY="sandbox-test-api-key",
+        HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
+        HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
+        HESABPAY_RECEIVED_AMOUNT_MATCH_MODE="checkout_total",
+    )
+    @patch("commerce.refund_services.get_transaction_detail")
+    @patch("commerce.refund_services.refund_transaction")
+    def test_confirmed_refund_posts_balanced_immutable_reversal(self, provider_refund, transaction_lookup):
+        from commerce.refund_services import execute_approved_refund
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-execute-0001")
+        self.client.force_authenticate(user=self.staff)
+        reviewed = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        self.assertEqual(reviewed.status_code, 200)
+        transaction_lookup.return_value = {
+            "hesab_transaction_id": self.attempt.provider_transaction_id,
+            "to_account_number": "merchant-test-account",
+            "status": 10,
+            "amount": "25.00",
+        }
+        provider_refund.return_value = {
+            "transaction_id": "sandbox-refund-transaction-001",
+            "message": "Refund successful",
+        }
+        execution = execute_approved_refund(
+            refund_id=requested.data["id"], actor=self.staff, receiver_pin="123456"
+        )
+        self.assertEqual(execution.status, RefundExecution.Status.SUCCEEDED)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.REFUNDED)
+        reversal = LedgerReversalJournal.objects.get(execution=execution)
+        rows = list(reversal.entries.all())
+        self.assertEqual(sum(row.amount_minor_units for row in rows if row.side == "debit"), 2500)
+        self.assertEqual(sum(row.amount_minor_units for row in rows if row.side == "credit"), 2500)
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerReversalJournal.objects.count(), 1)
+        provider_refund.assert_called_once_with(self.attempt.provider_transaction_id, "123456")
+
+    @override_settings(
+        HESABPAY_REFUNDS_ENABLED=True,
+        HESABPAY_ENVIRONMENT="sandbox",
+        HESABPAY_API_KEY="sandbox-test-api-key",
+        HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
+        HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
+        HESABPAY_RECEIVED_AMOUNT_MATCH_MODE="checkout_total",
+    )
+    @patch("commerce.refund_services.get_transaction_detail")
+    @patch("commerce.refund_services.refund_transaction")
+    def test_unknown_provider_outcome_is_not_retried(self, provider_refund, transaction_lookup):
+        from commerce.refund_services import execute_approved_refund, RefundConflict
+        from commerce.providers.hesabpay import HesabPayUnavailable
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-execute-0002")
+        self.client.force_authenticate(user=self.staff)
+        self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        transaction_lookup.return_value = {
+            "hesab_transaction_id": self.attempt.provider_transaction_id,
+            "to_account_number": "merchant-test-account",
+            "status": 10,
+            "amount": "25.00",
+        }
+        provider_refund.side_effect = HesabPayUnavailable("timeout")
+        execution = execute_approved_refund(
+            refund_id=requested.data["id"], actor=self.staff, receiver_pin="123456"
+        )
+        self.assertEqual(execution.status, RefundExecution.Status.UNKNOWN)
+        with self.assertRaises(RefundConflict):
+            execute_approved_refund(
+                refund_id=requested.data["id"], actor=self.staff, receiver_pin="123456"
+            )
+        provider_refund.assert_called_once()
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+
+    @override_settings(HESABPAY_REFUNDS_ENABLED=False)
+    def test_refund_execution_is_disabled_by_default(self):
+        from commerce.refund_services import execute_approved_refund, RefundWorkflowError
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-execute-disabled")
+        self.client.force_authenticate(user=self.staff)
+        self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        with self.assertRaises(RefundWorkflowError):
+            execute_approved_refund(
+                refund_id=requested.data["id"], actor=self.staff, receiver_pin="123456"
+            )
+
+    @override_settings(
+        HESABPAY_REFUNDS_ENABLED=True,
+        HESABPAY_ENVIRONMENT="sandbox",
+        HESABPAY_API_KEY="sandbox-test-api-key",
+        HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
+        HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
+        HESABPAY_RECEIVED_AMOUNT_MATCH_MODE="checkout_total",
+    )
+    @patch("commerce.refund_services.get_transaction_detail")
+    @patch("commerce.refund_services.refund_transaction")
+    def test_wrong_receiver_or_amount_blocks_provider_refund(self, provider_refund, transaction_lookup):
+        from commerce.refund_services import execute_approved_refund, RefundNotEligible
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-execute-mismatch")
+        self.client.force_authenticate(user=self.staff)
+        self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        transaction_lookup.return_value = {
+            "hesab_transaction_id": self.attempt.provider_transaction_id,
+            "to_account_number": "different-account",
+            "status": 10,
+            "amount": "25.00",
+        }
+        with self.assertRaises(RefundNotEligible):
+            execute_approved_refund(
+                refund_id=requested.data["id"], actor=self.staff, receiver_pin="123456"
+            )
+        provider_refund.assert_not_called()
+        self.assertEqual(RefundExecution.objects.count(), 0)
+
+
+    @override_settings(
+        HESABPAY_REFUNDS_ENABLED=True,
+        HESABPAY_ENVIRONMENT="sandbox",
+        HESABPAY_API_KEY="sandbox-test-api-key",
+        HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
+        HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
+    )
+    @patch("commerce.refund_services.get_transaction_detail")
+    def test_unknown_refund_can_be_reconciled_without_resubmitting_refund(self, lookup):
+        from commerce.refund_services import reconcile_unknown_refund_execution
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-reconcile-0001")
+        self.client.force_authenticate(user=self.staff)
+        self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        refund = RefundRequest.objects.get(pk=requested.data["id"])
+        execution = RefundExecution.objects.create(
+            refund_request=refund, actor=self.staff,
+            status=RefundExecution.Status.EXECUTING,
+            original_transaction_id=self.attempt.provider_transaction_id,
+            amount_minor_units=2500, currency="AFN",
+            provider_message="Worker interrupted during provider request.",
+        )
+        lookup.return_value = {
+            "hesab_transaction_id": "sandbox-refund-transaction-reconciled",
+            "from_account_number": "merchant-test-account",
+            "to_account_number": "customer-test-account",
+            "status": 10,
+            "amount": "25.00",
+        }
+        reconciled = reconcile_unknown_refund_execution(
+            execution_id=execution.id,
+            actor=self.staff,
+            provider_refund_transaction_id="sandbox-refund-transaction-reconciled",
+        )
+        self.assertEqual(reconciled.status, RefundExecution.Status.SUCCEEDED)
+        self.assertEqual(reconciled.provider_refund_transaction_id, "sandbox-refund-transaction-reconciled")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.REFUNDED)
+        self.assertEqual(LedgerReversalJournal.objects.count(), 1)
+        lookup.assert_called_once_with("sandbox-refund-transaction-reconciled")
