@@ -22,6 +22,8 @@ export interface Listing {
   published_at: string | null;
 }
 
+export type ListingOrdering = "-created_at" | "created_at" | "price_minor_units" | "-price_minor_units";
+
 export interface Page<T> {
   count: number;
   next: string | null;
@@ -166,11 +168,18 @@ export async function getCategories(signal?: AbortSignal) {
   return request<Page<Category>>("/categories/", { signal });
 }
 
-export async function getListings(search: string, categoryId: number | null, page: number, signal?: AbortSignal) {
+export async function getListings(
+  search: string,
+  categoryId: number | null,
+  page: number,
+  signal?: AbortSignal,
+  ordering: ListingOrdering = "-created_at",
+) {
   const params = new URLSearchParams();
   if (search.trim()) params.set("search", search.trim());
   if (categoryId !== null) params.set("category", String(categoryId));
   if (page > 1) params.set("page", String(page));
+  if (ordering !== "-created_at") params.set("ordering", ordering);
   return request<Page<Listing>>(`/listings/${params.size ? `?${params.toString()}` : ""}`, { signal });
 }
 
