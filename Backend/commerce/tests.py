@@ -1,4 +1,6 @@
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -54,6 +56,41 @@ class CommerceOrderTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.unit_price_minor_units, 2599)
         self.assertEqual(order.item_title, "Design system")
+
+    def test_order_purchase_snapshot_cannot_be_changed_through_model_save(self):
+        response = self.create_order(key="immutable-snapshot-01")
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get(id=response.data["id"])
+        order.unit_price_minor_units = 1
+        with self.assertRaises(ValidationError):
+            order.save(update_fields=["unit_price_minor_units"])
+        order.refresh_from_db()
+        self.assertEqual(order.unit_price_minor_units, 2599)
+
+    def test_unpersisted_in_memory_snapshot_change_does_not_block_status_update(self):
+        response = self.create_order(key="immutable-status-only-01")
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get(id=response.data["id"])
+        order.unit_price_minor_units = 1
+        order.status = Order.Status.CANCELLED
+        order.save(update_fields=["status"])
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CANCELLED)
+        self.assertEqual(order.unit_price_minor_units, 2599)
+
+    def test_database_rejects_direct_order_snapshot_mutation(self):
+        response = self.create_order(key="immutable-sql-snapshot-01")
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get(id=response.data["id"])
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_order SET unit_price_minor_units = 1 WHERE id = %s",
+                        [order.pk.hex],
+                    )
+        order.refresh_from_db()
+        self.assertEqual(order.unit_price_minor_units, 2599)
 
     def test_idempotent_retry_returns_the_original_order(self):
         first = self.create_order(key="retry-checkout-01")

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Encrypted, atomic PostgreSQL logical backup. Requires pg_dump, pg_restore, age.
+# Stream an encrypted PostgreSQL custom-format backup without plaintext archive files.
 set -Eeuo pipefail
 umask 077
 
@@ -11,46 +11,34 @@ umask 077
 : "${AGE_RECIPIENT:?Set AGE_RECIPIENT to the approved age public recipient}"
 : "${BACKUP_DIR:?Set BACKUP_DIR to an encrypted, access-restricted backup mount}"
 
+[[ "$PGPORT" =~ ^[0-9]{1,5}$ ]] && (( PGPORT >= 1 && PGPORT <= 65535 )) || { echo "PGPORT must be between 1 and 65535" >&2; exit 2; }
+[[ "$PGDATABASE" =~ ^[a-zA-Z0-9_]{1,63}$ ]] || { echo "PGDATABASE must be a valid, at-most-63-character PostgreSQL identifier" >&2; exit 2; }
 command -v pg_dump >/dev/null
 command -v pg_restore >/dev/null
 command -v age >/dev/null
-[[ -f "$PGPASSFILE" ]] || { echo "PGPASSFILE does not exist" >&2; exit 2; }
-[[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]] || {
-  echo "PGPASSFILE must have mode 0600" >&2
-  exit 2
-}
+[[ -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || { echo "PGPASSFILE must be a regular, non-symlink file" >&2; exit 2; }
+[[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]] || { echo "PGPASSFILE must have mode 0600" >&2; exit 2; }
+[[ ! -L "$BACKUP_DIR" ]] || { echo "BACKUP_DIR must not be a symbolic link" >&2; exit 2; }
 mkdir -p "$BACKUP_DIR"
-[[ -d "$BACKUP_DIR" && -w "$BACKUP_DIR" ]] || {
-  echo "BACKUP_DIR is not writable" >&2
-  exit 2
-}
+[[ -d "$BACKUP_DIR" && -w "$BACKUP_DIR" ]] || { echo "BACKUP_DIR is not a writable directory" >&2; exit 2; }
+[[ "$(stat -c '%a' "$BACKUP_DIR")" == "700" ]] || { echo "BACKUP_DIR must have mode 0700" >&2; exit 2; }
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-base="trevyqo-${PGDATABASE}-${stamp}-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
-plain="$(mktemp "${TMPDIR:-/tmp}/${base}.XXXXXX.dump")"
-plain_verify="${plain}.verify"
+nonce="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+base="trevyqo-${PGDATABASE}-${stamp}-${nonce}"
 encrypted_tmp="$BACKUP_DIR/.${base}.dump.age.partial"
 checksum_tmp="$BACKUP_DIR/.${base}.dump.age.sha256.partial"
 final="$BACKUP_DIR/${base}.dump.age"
 checksum="$final.sha256"
-cleanup() {
-  rm -f "$plain" "$plain_verify" "$encrypted_tmp" "$checksum_tmp"
-}
+cleanup() { rm -f "$encrypted_tmp" "$checksum_tmp"; }
 trap cleanup EXIT INT TERM
 
 pg_dump --no-password --format=custom --no-owner --no-acl \
-  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
-  --dbname="$PGDATABASE" --file="$plain"
-[[ -s "$plain" ]] || { echo "pg_dump produced an empty archive" >&2; exit 1; }
-pg_restore --list "$plain" >/dev/null
+  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" |
+  age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted_tmp"
 
-age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted_tmp" "$plain"
 [[ -s "$encrypted_tmp" ]] || { echo "age produced an empty backup" >&2; exit 1; }
-
-# Verify the encrypted artifact decrypts to a valid PostgreSQL archive.
-age --decrypt --output "$plain_verify" "$encrypted_tmp"
-pg_restore --list "$plain_verify" >/dev/null
-rm -f "$plain_verify" "$plain"
+age --decrypt "$encrypted_tmp" | pg_restore --list
 
 digest="$(sha256sum "$encrypted_tmp" | awk '{print $1}')"
 printf '%s  %s\n' "$digest" "$(basename "$final")" > "$checksum_tmp"

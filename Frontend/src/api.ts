@@ -22,6 +22,8 @@ export interface Listing {
   published_at: string | null;
 }
 
+export type ListingOrdering = "-created_at" | "created_at" | "price_minor_units" | "-price_minor_units";
+
 export interface Page<T> {
   count: number;
   next: string | null;
@@ -89,42 +91,62 @@ export function hasSession() {
   return Boolean(localStorage.getItem(ACCESS_KEY) && localStorage.getItem(REFRESH_KEY));
 }
 
+let sessionGeneration = 0;
+let refreshInFlight: { generation: number; promise: Promise<string | null> } | null = null;
+
 export function clearSession() {
+  sessionGeneration += 1;
+  refreshInFlight = null;
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
 }
 
 function saveTokens(tokens: { access: string; refresh: string }) {
+  sessionGeneration += 1;
+  refreshInFlight = null;
   localStorage.setItem(ACCESS_KEY, tokens.access);
   localStorage.setItem(REFRESH_KEY, tokens.refresh);
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
+function clearSessionIfCurrent(generation: number) {
+  if (generation !== sessionGeneration) return;
+  clearSession();
+}
 
 function refreshAccessToken(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
-  const refresh = localStorage.getItem(REFRESH_KEY);
-  if (!refresh) return null;
-  const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ refresh }),
-  });
-  if (!response.ok) {
-    clearSession();
-    return null;
-  }
-  const payload = (await response.json()) as { access?: string; refresh?: string };
-  if (!payload.access) {
-    clearSession();
-    return null;
-  }
-  localStorage.setItem(ACCESS_KEY, payload.access);
-  if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
-  return payload.access;
+  const generation = sessionGeneration;
+  if (refreshInFlight?.generation === generation) return refreshInFlight.promise;
+
+  const promise = (async () => {
+    const refresh = localStorage.getItem(REFRESH_KEY);
+    if (!refresh) return null;
+    const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ refresh }),
+    });
+    if (generation !== sessionGeneration) return null;
+    if (!response.ok) {
+      clearSessionIfCurrent(generation);
+      return null;
+    }
+    const payload = (await response.json()) as { access?: string; refresh?: string };
+    if (generation !== sessionGeneration) return null;
+    if (!payload.access) {
+      clearSessionIfCurrent(generation);
+      return null;
+    }
+    localStorage.setItem(ACCESS_KEY, payload.access);
+    if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
+    return payload.access;
   })();
-  return refreshInFlight.finally(() => { refreshInFlight = null; });
+
+  refreshInFlight = { generation, promise };
+  void promise.then(
+    () => { if (refreshInFlight?.promise === promise) refreshInFlight = null; },
+    () => { if (refreshInFlight?.promise === promise) refreshInFlight = null; },
+  );
+  return promise;
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
@@ -166,11 +188,18 @@ export async function getCategories(signal?: AbortSignal) {
   return request<Page<Category>>("/categories/", { signal });
 }
 
-export async function getListings(search: string, categoryId: number | null, page: number, signal?: AbortSignal) {
+export async function getListings(
+  search: string,
+  categoryId: number | null,
+  page: number,
+  signal?: AbortSignal,
+  ordering: ListingOrdering = "-created_at",
+) {
   const params = new URLSearchParams();
   if (search.trim()) params.set("search", search.trim());
   if (categoryId !== null) params.set("category", String(categoryId));
   if (page > 1) params.set("page", String(page));
+  if (ordering !== "-created_at") params.set("ordering", ordering);
   return request<Page<Listing>>(`/listings/${params.size ? `?${params.toString()}` : ""}`, { signal });
 }
 
@@ -211,6 +240,10 @@ export function getOrders() {
   return request<Page<Order>>("/orders/?role=buyer");
 }
 
+export function getPaymentAttempts(orderId: string) {
+  return request<PaymentAttempt[]>(`/orders/${orderId}/payments/`);
+}
+
 export function getSellerOrders() {
   return request<Page<Order>>("/orders/?role=seller");
 }
@@ -248,7 +281,8 @@ export async function downloadAsset(orderId: string, assetId: string, filename: 
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // Keep the object URL alive until the browser has started consuming the download.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function getSellerListings() {
@@ -260,6 +294,16 @@ export function createListing(input: {
   price_minor_units: number; currency: string; category: number;
 }) {
   return request<Listing>("/listings/", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateListing(listingId: number, input: {
+  title: string; summary: string; description: string; kind: Listing["kind"];
+  price_minor_units: number; currency: string; category: number;
+}) {
+  return request<Listing>(`/listings/${listingId}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
 }
 
 export function updateSellerProfile(input: { display_name: string; bio: string; website_url: string }) {
@@ -276,6 +320,13 @@ export function uploadListingAsset(listingId: number, file: File) {
 
 export function getListingAssets(listingId: number) {
   return request<DigitalAsset[]>(`/listings/${listingId}/assets/`);
+}
+
+export function removeListingAsset(listingId: number, assetId: string) {
+  return request<void>(`/listings/${listingId}/assets/`, {
+    method: "DELETE",
+    body: JSON.stringify({ asset_id: assetId }),
+  });
 }
 
 export function submitListing(listingId: number) {
