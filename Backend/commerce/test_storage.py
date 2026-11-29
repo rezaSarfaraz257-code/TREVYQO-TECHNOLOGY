@@ -41,3 +41,13 @@ class PrivateAssetStorageConfigurationTests(SimpleTestCase):
             s3_storage.call_args.kwargs["object_parameters"],
             {"ServerSideEncryption": "AES256"},
         )
+
+    @override_settings(PRIVATE_ASSET_STORAGE_BACKEND="disabled")
+    def test_unconfigured_storage_fails_closed_instead_of_using_ephemeral_disk(self):
+        storage = PrivateAssetStorage()
+
+        with self.assertRaisesRegex(OSError, "storage is not configured"):
+            storage.exists("listing-assets/test/file.zip")
+
+        with self.assertRaisesRegex(OSError, "storage is not configured"):
+            storage.save("listing-assets/test/file.zip", None)
