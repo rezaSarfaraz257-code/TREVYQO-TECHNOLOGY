@@ -172,18 +172,20 @@ export default function App() {
 
   useEffect(() => {
     let active = true;
+    const generation = sessionGenerationRef.current;
+    const isCurrentSession = () => active && generation === sessionGenerationRef.current;
     if (view === "orders" || view === "library") {
       getOrders()
-        .then((result) => { if (active) setOrders(result.results); })
+        .then((result) => { if (isCurrentSession()) setOrders(result.results); })
         .catch((reason: unknown) => {
-          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+          if (isCurrentSession()) setNotice({ kind: "error", message: messageOf(reason) });
         });
     }
     if (view === "seller") {
       getSellerListings()
-        .then((result) => { if (active) setSellerListings(result.results); })
+        .then((result) => { if (isCurrentSession()) setSellerListings(result.results); })
         .catch((reason: unknown) => {
-          if (active) setNotice({ kind: "error", message: messageOf(reason) });
+          if (isCurrentSession()) setNotice({ kind: "error", message: messageOf(reason) });
         });
     }
     return () => { active = false; };
@@ -286,6 +288,7 @@ export default function App() {
     clearSession();
     setUser(null);
     setOrders([]);
+    setPaymentAttempt(null);
     setAssetsByOrder({});
     setSellerAssets({});
     setSellerListings([]);
