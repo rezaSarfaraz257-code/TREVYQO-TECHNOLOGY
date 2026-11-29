@@ -281,7 +281,8 @@ export async function downloadAsset(orderId: string, assetId: string, filename: 
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  // Keep the object URL alive until the browser has started consuming the download.
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function getSellerListings() {
