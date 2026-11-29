@@ -18,7 +18,7 @@ class OperationsScriptSafetyTests(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         self.log = self.root / "commands.log"
-        for name in ("age", "pg_restore", "createdb", "psql", "sha256sum"):
+        for name in ("age", "pg_restore", "createdb", "psql"):
             tool = self.bin / name
             tool.write_text(
                 "#!/usr/bin/env bash\n"
@@ -27,6 +27,36 @@ class OperationsScriptSafetyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             tool.chmod(0o700)
+        (self.bin / "pg_dump").write_text(
+            """#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in --file=*) out="$(printf '%s' "$arg" | cut -d= -f2-)"; printf 'test archive' > "$out";; esac
+done
+""",
+            encoding="utf-8",
+        )
+        (self.bin / "age").write_text(
+            """#!/usr/bin/env bash
+out=""
+previous=""
+input=""
+for arg in "$@"; do
+  if [[ "$previous" == "--output" ]]; then out="$arg"; fi
+  previous="$arg"
+  input="$arg"
+done
+cp "$input" "$out"
+""",
+            encoding="utf-8",
+        )
+        (self.bin / "pg_restore").write_text(
+            """#!/usr/bin/env bash
+exit 0
+""",
+            encoding="utf-8",
+        )
+        for name in ("pg_dump", "age", "pg_restore"):
+            (self.bin / name).chmod(0o700)
         self.backup = self.root / "fixture.dump.age"
         self.backup.write_bytes(b"encrypted fixture")
         self.backup.with_name(self.backup.name + ".sha256").write_text("fixture\n")
@@ -106,6 +136,36 @@ class OperationsScriptSafetyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AGE_IDENTITY must have mode 0600", result.stderr)
         self.assert_no_database_mutation()
+
+    def test_backup_publishes_checksum_for_final_archive_name(self):
+        backup_dir = self.root / "backup-output"
+        passfile = self.root / "backup.pgpass"
+        passfile.write_text("fixture")
+        passfile.chmod(0o600)
+        env = self.env(
+            PGHOST="qa-db.internal",
+            PGPORT="5432",
+            PGUSER="qa_backup",
+            PGDATABASE="trevyqo",
+            PGPASSFILE=str(passfile),
+            AGE_RECIPIENT="age1testrecipient",
+            BACKUP_DIR=str(backup_dir),
+        )
+        result = subprocess.run(
+            ["bash", str(BACKUP)], env=env,
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        archive_path = pathlib.Path(result.stdout.split("Encrypted backup created: ", 1)[1].splitlines()[0])
+        checksum_path = pathlib.Path(result.stdout.split("Checksum created: ", 1)[1].splitlines()[0])
+        self.assertTrue(archive_path.is_file())
+        self.assertTrue(checksum_path.is_file())
+        self.assertIn(archive_path.name, checksum_path.read_text(encoding="utf-8"))
+        checked = subprocess.run(
+            ["sha256sum", "--check", "--status", str(checksum_path)],
+            cwd=archive_path.parent, capture_output=True, check=False,
+        )
+        self.assertEqual(checked.returncode, 0, "checksum must reference the published archive")
 
     def test_backup_fails_closed_without_database_configuration(self):
         result = subprocess.run(
