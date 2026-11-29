@@ -233,6 +233,16 @@ class PaymentEvent(models.Model):
                 condition=models.Q(transaction_id__isnull=True, session_id__isnull=False),
                 name="uniq_payment_event_session_type",
             ),
+            models.CheckConstraint(
+                condition=models.Q(event_type__in=["payment_success", "payment_failure"]),
+                name="payment_event_type_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    processing_result__in=["accepted", "review_required", "ignored"]
+                ),
+                name="payment_event_result_valid",
+            ),
         ]
         indexes = [
             models.Index(
@@ -345,6 +355,12 @@ class RefundReviewEvent(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(decision__in=["approved", "rejected"]),
+                name="refund_review_decision_valid",
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if self.pk and type(self).objects.filter(pk=self.pk).exists():
