@@ -26,7 +26,7 @@ mkdir -p "$BACKUP_DIR"
 }
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-base="trevyqo-${PGDATABASE}-${stamp}"
+base="trevyqo-${PGDATABASE}-${stamp}-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
 plain="$(mktemp "${TMPDIR:-/tmp}/${base}.XXXXXX.dump")"
 plain_verify="${plain}.verify"
 encrypted_tmp="$BACKUP_DIR/.${base}.dump.age.partial"
