@@ -3,7 +3,7 @@ import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
   getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getPaymentAttempts, getSellerOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
-  updateSellerProfile, uploadListingAsset,
+  updateListing, updateSellerProfile, uploadListingAsset,
 } from "./api";
 import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, UserProfile } from "./api";
 
@@ -475,6 +475,7 @@ function SellerStudio({
   const [profileBusy, setProfileBusy] = useState(false);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
   const [ordersBusy, setOrdersBusy] = useState(false);
+  const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshSellerOrders = useCallback(async () => {
     setOrdersBusy(true);
@@ -515,7 +516,7 @@ function SellerStudio({
     const form = new FormData(formElement);
     setBusy(true);
     try {
-      const listing = await createListing({
+      const input = {
         title: String(form.get("title") ?? "").trim(),
         summary: String(form.get("summary") ?? "").trim(),
         description: String(form.get("description") ?? "").trim(),
@@ -523,9 +524,18 @@ function SellerStudio({
         price_minor_units: Number(form.get("price_minor_units")),
         currency: String(form.get("currency") ?? "AFN").toUpperCase(),
         category: Number(form.get("category")),
-      });
+      };
+      const listing = editingListing
+        ? await updateListing(editingListing.id, input)
+        : await createListing(input);
       formElement.reset();
-      onNotice({ kind: "success", message: `Draft created: ${listing.title}. Attach files for digital products, then submit for review.` });
+      setEditingListing(null);
+      onNotice({
+        kind: "success",
+        message: editingListing
+          ? `Draft updated: ${listing.title}.`
+          : `Draft created: ${listing.title}. Attach files for digital products, then submit for review.`,
+      });
       await onRefresh();
     } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
     finally { setBusy(false); }
@@ -581,15 +591,16 @@ function SellerStudio({
           <label>Website URL<input name="website_url" type="url" maxLength={200} defaultValue={user?.seller_profile.website_url ?? ""} placeholder="https://example.com" /></label>
           <button className="secondary-button" disabled={profileBusy}>{profileBusy ? "Saving…" : "Save profile"}</button>
         </form>
-        <form className="seller-form" onSubmit={(event) => void createOffer(event)}>
-          <h3>Create a product or service</h3>
-          <label>Title<input name="title" required maxLength={120} /></label>
-          <label>Short summary<input name="summary" required maxLength={240} /></label>
-          <label>Description<textarea name="description" required maxLength={10000} rows={4} /></label>
-          <div className="form-row"><label>Offer type<select name="kind"><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency"><option value="AFN">AFN</option></select></label></div>
-          <label>Price in minor units<input name="price_minor_units" type="number" min="1" max="99999999" step="1" required placeholder="e.g. 15000 = 150 AFN" /></label>
-          <label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
-          <button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save draft"}</button>
+        <form className="seller-form" key={editingListing?.id ?? "new-listing"} onSubmit={(event) => void createOffer(event)}>
+          <h3>{editingListing ? "Edit draft" : "Create a product or service"}</h3>
+          <label>Title<input name="title" required maxLength={120} defaultValue={editingListing?.title ?? ""} /></label>
+          <label>Short summary<input name="summary" required maxLength={240} defaultValue={editingListing?.summary ?? ""} /></label>
+          <label>Description<textarea name="description" required maxLength={10000} rows={4} defaultValue={editingListing?.description ?? ""} /></label>
+          <div className="form-row"><label>Offer type<select name="kind" defaultValue={editingListing?.kind ?? "digital_product"}><option value="digital_product">Digital product</option><option value="professional_service">Professional service</option></select></label><label>Currency<select name="currency" defaultValue={editingListing?.currency ?? "AFN"}><option value="AFN">AFN</option></select></label></div>
+          <label>Price in minor units<input name="price_minor_units" type="number" min="1" max="99999999" step="1" required placeholder="e.g. 15000 = 150 AFN" defaultValue={editingListing?.price_minor_units ?? ""} /></label>
+          <label>Category<select name="category" required defaultValue={editingListing ? String(editingListing.category) : ""}><option value="" disabled>Select a category</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
+          <button className="primary-button" disabled={busy}>{busy ? "Saving…" : editingListing ? "Save changes" : "Save draft"}</button>
+          {editingListing && <button className="text-button" type="button" onClick={() => setEditingListing(null)}>Cancel editing</button>}
           <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
         </form>
       </div>
@@ -604,7 +615,10 @@ function SellerStudio({
         <div className="seller-offer-head"><div><strong>{listing.title}</strong><span className="muted">{formatPrice(listing.price_minor_units, listing.currency)} · {listing.kind.replaceAll("_", " ")}</span></div><span className="status-pill">{listing.status.replaceAll("_", " ")}</span></div>
         {listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected") && <div className="asset-upload"><label>Upload product file<input type="file" disabled={busy || !user?.seller_profile.is_approved} onChange={(event) => void uploadFile(listing.id, event.currentTarget.files?.[0])} /></label><span className="muted">Private storage · up to 50 MiB · malware scan required</span></div>}
         {(assets[listing.id] ?? []).map((asset) => <span className="asset-status" key={asset.id}>{asset.original_filename}: {asset.scan_status.replaceAll("_", " ")}</span>)}
-        {(listing.status === "draft" || listing.status === "rejected") && <button className="secondary-button" disabled={busy || !user?.seller_profile.is_approved} onClick={() => void handleSubmit(listing.id)}>Submit for review</button>}
+        {(listing.status === "draft" || listing.status === "rejected") && <div className="seller-offer-actions">
+          <button className="secondary-button" disabled={busy} onClick={() => setEditingListing(listing)}>Edit draft</button>
+          <button className="secondary-button" disabled={busy || !user?.seller_profile.is_approved} onClick={() => void handleSubmit(listing.id)}>Submit for review</button>
+        </div>}
       </article>)}</div>
     </section>
   );
