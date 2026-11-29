@@ -87,7 +87,7 @@ class CommerceOrderTests(TestCase):
                 with connection.cursor() as cursor:
                     cursor.execute(
                         "UPDATE commerce_order SET unit_price_minor_units = 1 WHERE id = %s",
-                        [str(order.pk)],
+                        [order.pk.hex],
                     )
         order.refresh_from_db()
         self.assertEqual(order.unit_price_minor_units, 2599)
