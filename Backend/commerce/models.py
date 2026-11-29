@@ -590,6 +590,14 @@ class RefundExecution(models.Model):
                 self.Status.SUCCEEDED: set(),
                 self.Status.REJECTED: set(),
             }
+            if existing.provider_refund_transaction_id and existing.provider_refund_transaction_id != self.provider_refund_transaction_id:
+                raise ValidationError("Provider refund transaction identity is immutable once recorded.")
+            if existing.status in {self.Status.SUCCEEDED, self.Status.REJECTED} and (
+                existing.status != self.status
+                or existing.provider_message != self.provider_message
+                or existing.completed_at != self.completed_at
+            ):
+                raise ValidationError("Terminal refund execution records are immutable.")
             if self.status != existing.status and self.status not in allowed.get(existing.status, set()):
                 raise ValidationError("Invalid refund execution state transition.")
         super().save(*args, **kwargs)
