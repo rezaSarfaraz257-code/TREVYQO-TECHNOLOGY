@@ -63,6 +63,25 @@ docs/          architecture, decisions, security, product scope
 - **Phase 10 — Production launch readiness:** non-destructive infrastructure probes and a disabled-by-default live-payment release gate. Passing CI or readiness probes is not production launch approval.
 - **Future — TVQ feasibility:** legal assessment, utility specification, threat model, independent security review, and a separate go/no-go decision.
 
+## Production private asset storage
+
+Production uses a private S3-compatible object-storage bucket for digital assets. Cloudflare R2 is supported alongside AWS S3.
+
+For Cloudflare R2, provision a private bucket and configure these Render backend environment variables:
+
+- `PRIVATE_ASSET_STORAGE_BACKEND=s3`
+- `PRIVATE_ASSET_STORAGE_BUCKET=<private R2 bucket name>`
+- `PRIVATE_ASSET_STORAGE_REGION=auto`
+- `PRIVATE_ASSET_STORAGE_ENDPOINT_URL=https://<Cloudflare account id>.r2.cloudflarestorage.com`
+- `PRIVATE_ASSET_STORAGE_PATH_STYLE=false`
+- `PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION=false`
+- `AWS_ACCESS_KEY_ID=<R2 access key id>`
+- `AWS_SECRET_ACCESS_KEY=<R2 secret access key>`
+
+Create an R2 API token scoped only to the required bucket with object read/write permissions. Keep the bucket private; do not configure a public custom domain for buyer assets. The application issues short-lived signed URLs only after its order and asset authorization checks. R2 manages encryption at rest automatically, so the AWS-specific `ServerSideEncryption: AES256` request parameter must be disabled for R2. The setting defaults to enabled for AWS S3 and can be explicitly disabled for compatible providers that manage encryption themselves.
+
+Do not put credentials or connection strings in source control. Configure them only in the hosting provider's secret environment settings. Object storage provisioning does not replace the separate ClamAV malware-scanning and acceptance requirements described in the production-readiness gates.
+
 ## Non-negotiable engineering rules
 
 - No secrets in source control. Use environment variables and documented examples only.
