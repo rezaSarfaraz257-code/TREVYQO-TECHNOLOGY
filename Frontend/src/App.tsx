@@ -72,9 +72,13 @@ export default function App() {
     if (hasSession()) {
       getMe()
         .then((profile) => { if (active) setUser(profile); })
-        .catch(() => {
-          clearSession();
-          if (active) setUser(null);
+        .catch((reason: unknown) => {
+          // A transient network or server error must not erase a still-valid refresh session.
+          // The API client clears credentials itself when the refresh endpoint rejects them.
+          if (active) {
+            setUser(null);
+            setNotice({ kind: "error", message: messageOf(reason) });
+          }
         });
     }
     return () => { active = false; controller.abort(); };
@@ -217,6 +221,7 @@ export default function App() {
   }
 
   async function openLibrary() {
+    setAssetsByOrder({});
     setView("library");
     try { await refreshOrders(); } catch (reason) { setNotice({ kind: "error", message: messageOf(reason) }); }
   }
@@ -351,7 +356,7 @@ export default function App() {
 
       {view === "library" && (
         <section className="workspace-page">
-          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => void refreshOrders()}>Refresh</button></div>
+          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
           <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
           {orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
             <div><span className="eyebrow">PURCHASED PRODUCT</span><h3>{order.item_title}</h3><span className="muted">Order {order.id.slice(0, 8)} · {formatPrice(order.total_minor_units, order.currency)}</span></div>
