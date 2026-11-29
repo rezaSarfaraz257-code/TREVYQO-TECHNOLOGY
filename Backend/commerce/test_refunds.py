@@ -452,10 +452,10 @@ class RefundWorkflowTests(TestCase):
         refund = RefundRequest.objects.get(pk=requested.data["id"])
         execution = RefundExecution.objects.create(
             refund_request=refund, actor=self.staff,
-            status=RefundExecution.Status.UNKNOWN,
+            status=RefundExecution.Status.EXECUTING,
             original_transaction_id=self.attempt.provider_transaction_id,
             amount_minor_units=2500, currency="AFN",
-            provider_message="Provider response was uncertain.",
+            provider_message="Worker interrupted during provider request.",
         )
         lookup.return_value = {
             "hesab_transaction_id": "sandbox-refund-transaction-reconciled",
