@@ -275,6 +275,16 @@ export function createListing(input: {
   return request<Listing>("/listings/", { method: "POST", body: JSON.stringify(input) });
 }
 
+export function updateListing(listingId: number, input: {
+  title: string; summary: string; description: string; kind: Listing["kind"];
+  price_minor_units: number; currency: string; category: number;
+}) {
+  return request<Listing>(`/listings/${listingId}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
 export function updateSellerProfile(input: { display_name: string; bio: string; website_url: string }) {
   return request<UserProfile["seller_profile"]>("/seller/profile/", {
     method: "PATCH", body: JSON.stringify(input),
