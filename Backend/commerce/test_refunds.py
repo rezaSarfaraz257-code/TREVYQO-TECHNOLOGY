@@ -430,3 +430,46 @@ class RefundWorkflowTests(TestCase):
             )
         provider_refund.assert_not_called()
         self.assertEqual(RefundExecution.objects.count(), 0)
+
+
+    @override_settings(
+        HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
+        HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
+    )
+    @patch("commerce.refund_services.get_transaction_detail")
+    def test_unknown_refund_can_be_reconciled_without_resubmitting_refund(self, lookup):
+        from commerce.refund_services import reconcile_unknown_refund_execution
+
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-reconcile-0001")
+        self.client.force_authenticate(user=self.staff)
+        self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"}, format="json",
+        )
+        refund = RefundRequest.objects.get(pk=requested.data["id"])
+        execution = RefundExecution.objects.create(
+            refund_request=refund, actor=self.staff,
+            status=RefundExecution.Status.UNKNOWN,
+            original_transaction_id=self.attempt.provider_transaction_id,
+            amount_minor_units=2500, currency="AFN",
+            provider_message="Provider response was uncertain.",
+        )
+        lookup.return_value = {
+            "hesab_transaction_id": "sandbox-refund-transaction-reconciled",
+            "from_account_number": "merchant-test-account",
+            "to_account_number": "customer-test-account",
+            "status": 10,
+            "amount": "25.00",
+        }
+        reconciled = reconcile_unknown_refund_execution(
+            execution_id=execution.id,
+            actor=self.staff,
+            provider_refund_transaction_id="sandbox-refund-transaction-reconciled",
+        )
+        self.assertEqual(reconciled.status, RefundExecution.Status.SUCCEEDED)
+        self.assertEqual(reconciled.provider_refund_transaction_id, "sandbox-refund-transaction-reconciled")
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.REFUNDED)
+        self.assertEqual(LedgerReversalJournal.objects.count(), 1)
+        lookup.assert_called_once_with("sandbox-refund-transaction-reconciled")
