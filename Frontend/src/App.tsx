@@ -117,7 +117,6 @@ export default function App() {
     const controller = new AbortController();
     catalogRequestRef.current = controller;
     let active = true;
-    setLoading(true);
     getListings(searchTerm, selectedCategory, 1, controller.signal, ordering)
       .then((result) => {
         if (!active) return;
