@@ -3,6 +3,7 @@ from io import StringIO
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -140,8 +141,63 @@ class FinancialLedgerAuditTests(TestCase):
         )
         self.assertIn("platform_revenue_entry_mismatch", audited["issues"])
 
-    def test_order_snapshot_mismatch_is_detected(self):
-        Order.objects.filter(pk=self.order.pk).update(unit_price_minor_units=2600)
+    def test_order_snapshot_mismatch_is_detected_for_legacy_pre_guard_data(self):
+        # Simulate a row written before the immutable-snapshot migration existed.
+        # Normal application and direct SQL updates must remain blocked by the guard.
+        with connection.cursor() as cursor:
+            if connection.vendor == "postgresql":
+                # TestCase wraps each test in a transaction. Flush deferred FK
+                # events before PostgreSQL permits ALTER TABLE on this relation.
+                cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                cursor.execute(
+                    "ALTER TABLE commerce_order "
+                    "DISABLE TRIGGER commerce_order_snapshot_immutable"
+                )
+                try:
+                    Order.objects.filter(pk=self.order.pk).update(
+                        unit_price_minor_units=2600
+                    )
+                finally:
+                    cursor.execute(
+                        "ALTER TABLE commerce_order "
+                        "ENABLE TRIGGER commerce_order_snapshot_immutable"
+                    )
+            else:
+                cursor.execute(
+                    "DROP TRIGGER commerce_order_snapshot_immutable"
+                )
+                try:
+                    Order.objects.filter(pk=self.order.pk).update(
+                        unit_price_minor_units=2600
+                    )
+                finally:
+                    cursor.execute(
+                        """
+                        CREATE TRIGGER commerce_order_snapshot_immutable
+                        BEFORE UPDATE OF buyer_id, seller_id, listing_id, item_title,
+                            item_kind, unit_price_minor_units, quantity, currency,
+                            idempotency_key, created_at
+                        ON commerce_order
+                        FOR EACH ROW
+                        WHEN NEW.buyer_id IS NOT OLD.buyer_id
+                            OR NEW.seller_id IS NOT OLD.seller_id
+                            OR NEW.listing_id IS NOT OLD.listing_id
+                            OR NEW.item_title IS NOT OLD.item_title
+                            OR NEW.item_kind IS NOT OLD.item_kind
+                            OR NEW.unit_price_minor_units IS NOT OLD.unit_price_minor_units
+                            OR NEW.quantity IS NOT OLD.quantity
+                            OR NEW.currency IS NOT OLD.currency
+                            OR NEW.idempotency_key IS NOT OLD.idempotency_key
+                            OR NEW.created_at IS NOT OLD.created_at
+                        BEGIN
+                            SELECT RAISE(
+                                ABORT,
+                                'Order purchase snapshot fields are immutable'
+                            );
+                        END
+                        """
+                    )
+
         report = self.audit()
         self.assertIn("order_gross_mismatch", report["journals"][0]["issues"])
 
