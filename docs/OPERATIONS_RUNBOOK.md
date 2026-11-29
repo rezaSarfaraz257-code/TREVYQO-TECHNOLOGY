@@ -78,6 +78,8 @@ Keep these server-side and use sandbox values only:
 
 Do not infer production provider endpoints, credentials, callback signatures, or merchant settlement behavior. Complete provider onboarding and confirm the current integration contract directly with HesabPay. Do not enable live mode as part of routine deployment.
 
+Refund requests and staff approvals are not provider refunds. The current application does not execute HesabPay refunds or reverse the ledger. Keep execution disabled until the provider contract, PIN encryption/secret handling, reconciliation, duplicate-execution prevention, and confirmed-success ledger reversal controls are implemented and reviewed. See [HesabPay Refund Safety and Operations](HESABPAY_REFUND_SAFETY.md) for the exact provider contract and required state machine.
+
 ## 4. Pre-deployment checklist
 
 Before every release:
