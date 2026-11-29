@@ -7,6 +7,7 @@ umask 077
 : "${AGE_IDENTITY:?Set AGE_IDENTITY to the private age identity file}"
 : "${PGHOST:?Set PGHOST to the isolated restore host}"
 : "${RESTORE_ALLOWED_HOST:?Set RESTORE_ALLOWED_HOST to the exact approved isolated host}"
+: "${RESTORE_ENVIRONMENT:?Set RESTORE_ENVIRONMENT=non-production explicitly}"
 : "${PGPORT:=5432}"
 : "${PGUSER:?Set PGUSER to a least-privilege restore role}"
 : "${PGPASSFILE:?Set PGPASSFILE to a protected libpq password file}"
@@ -17,6 +18,10 @@ command -v pg_restore >/dev/null
 command -v createdb >/dev/null
 command -v psql >/dev/null
 
+[[ "$RESTORE_ENVIRONMENT" == "non-production" ]] || {
+  echo "Refusing restore: RESTORE_ENVIRONMENT must be exactly non-production" >&2
+  exit 2
+}
 [[ "$PGHOST" == "$RESTORE_ALLOWED_HOST" ]] || {
   echo "Refusing restore: PGHOST does not exactly match RESTORE_ALLOWED_HOST" >&2
   exit 2
