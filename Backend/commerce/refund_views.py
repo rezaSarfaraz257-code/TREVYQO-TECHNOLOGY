@@ -92,7 +92,8 @@ class StaffRefundExecuteView(APIView):
     def post(self, request, refund_id):
         # PIN is used only for this synchronous provider call. It is never
         # persisted, echoed, or included in an application-generated log.
-        pin = request.data.get("pin") if isinstance(request.data, dict) else None
+        data = request.data
+        pin = data.pop("pin", None) if isinstance(data, dict) else None
         if not isinstance(pin, str) or not pin:
             return Response({"detail": "Receiver wallet PIN is required."}, status=400)
         try:
