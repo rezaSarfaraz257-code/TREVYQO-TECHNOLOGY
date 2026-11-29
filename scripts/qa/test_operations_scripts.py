@@ -28,13 +28,17 @@ class OperationsScriptSafetyTests(unittest.TestCase):
             )
             tool.chmod(0o700)
         (self.bin / "psql").write_text(
-            "#!/usr/bin/env bash\\nprintf '%s\\\\n' 'psql $*' >> \\"$COMMAND_LOG\\"\\n"
-            "if [[ \\"$*\\" == *--tuples-only* ]]; then printf '%s' \\"$FAKE_DATABASE_EXISTS\\"; fi\\n",
+            """#!/usr/bin/env bash
+printf '%s\\n' 'psql $*' >> "$COMMAND_LOG"
+if [[ "$*" == *--tuples-only* ]]; then printf '%s' "$FAKE_DATABASE_EXISTS"; fi
+""",
             encoding="utf-8",
         )
         (self.bin / "sha256sum").write_text(
-            "#!/usr/bin/env bash\\nprintf '%s\\\\n' 'sha256sum $*' >> \\"$COMMAND_LOG\\"\\n"
-            "if [[ \\"$1\\" == --check ]]; then exit \\"$FAKE_CHECKSUM_STATUS\\"; fi\\n",
+            """#!/usr/bin/env bash
+printf '%s\\n' 'sha256sum $*' >> "$COMMAND_LOG"
+if [[ "$1" == --check ]]; then exit "$FAKE_CHECKSUM_STATUS"; fi
+""",
             encoding="utf-8",
         )
         (self.bin / "psql").chmod(0o700)
