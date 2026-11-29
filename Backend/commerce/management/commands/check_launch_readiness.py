@@ -7,6 +7,7 @@ from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
+from commerce.management.refund_readiness import assess_hesabpay_refund_configuration
 from commerce.models import DigitalAsset
 
 
@@ -35,7 +36,7 @@ def clamav_detects_eicar(binary, timeout):
 
 
 class Command(BaseCommand):
-    help = "Run non-destructive production launch checks for PostgreSQL, private S3, ClamAV, and HesabPay sandbox configuration."
+    help = "Run non-destructive production launch checks for PostgreSQL, private S3, ClamAV, and HesabPay configuration."
 
     def handle(self, *args, **options):
         checks = []
@@ -137,6 +138,16 @@ class Command(BaseCommand):
             if sandbox_ready
             else "Requires HESABPAY_ENVIRONMENT=sandbox, HESABPAY_API_KEY, and HESABPAY_MERCHANT_ACCOUNT_NUMBER.",
         )
+
+        refund_ready, refund_detail = assess_hesabpay_refund_configuration(
+            environment=settings.HESABPAY_ENVIRONMENT,
+            refunds_enabled=settings.HESABPAY_REFUNDS_ENABLED,
+            api_key=settings.HESABPAY_API_KEY,
+            merchant_account=settings.HESABPAY_MERCHANT_ACCOUNT_NUMBER,
+            success_status=settings.HESABPAY_SUCCESS_TRANSACTION_STATUS,
+            amount_match_mode=settings.HESABPAY_RECEIVED_AMOUNT_MATCH_MODE,
+        )
+        record("hesabpay_refund_configuration", refund_ready, refund_detail)
 
         self.stdout.write("")
         passed = sum(item["status"] == "PASS" for item in checks)
