@@ -28,6 +28,11 @@ def install_append_only_guards(apps, schema_editor):
         f"BEFORE DELETE ON {quote('commerce_refundexecution')} "
         f"FOR EACH ROW EXECUTE FUNCTION {quote('commerce_reject_refund_execution_delete')}()"
     )
+    schema_editor.execute(
+        f"CREATE TRIGGER {quote('commerce_refundexecution_no_truncate')} "
+        f"BEFORE TRUNCATE ON {quote('commerce_refundexecution')} "
+        f"FOR EACH STATEMENT EXECUTE FUNCTION {function_name}()"
+    )
     for table in (
         "commerce_refundexecutionevent",
         "commerce_ledgerreversaljournal",
@@ -52,6 +57,10 @@ def remove_append_only_guards(apps, schema_editor):
     quote = schema_editor.quote_name
     schema_editor.execute(
         f"DROP TRIGGER IF EXISTS {quote('commerce_refundexecution_no_delete')} "
+        f"ON {quote('commerce_refundexecution')}"
+    )
+    schema_editor.execute(
+        f"DROP TRIGGER IF EXISTS {quote('commerce_refundexecution_no_truncate')} "
         f"ON {quote('commerce_refundexecution')}"
     )
     schema_editor.execute(
