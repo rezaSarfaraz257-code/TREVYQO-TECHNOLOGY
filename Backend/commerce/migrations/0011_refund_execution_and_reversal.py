@@ -9,6 +9,24 @@ def install_append_only_guards(apps, schema_editor):
         return
     quote = schema_editor.quote_name
     function_name = quote("commerce_reject_financial_mutation")
+    schema_editor.execute(
+        f"""
+        CREATE OR REPLACE FUNCTION {quote("commerce_reject_refund_execution_delete")}()
+        RETURNS trigger
+        LANGUAGE plpgsql
+        AS $
+        BEGIN
+            RAISE EXCEPTION 'Refund execution records cannot be deleted'
+                USING ERRCODE = '55000';
+        END;
+        $
+        """
+    )
+    schema_editor.execute(
+        f"CREATE TRIGGER {quote('commerce_refundexecution_no_delete')} "
+        f"BEFORE DELETE ON {quote('commerce_refundexecution')} "
+        f"FOR EACH ROW EXECUTE FUNCTION {quote('commerce_reject_refund_execution_delete')}()"
+    )
     for table in (
         "commerce_refundexecutionevent",
         "commerce_ledgerreversaljournal",
@@ -31,6 +49,13 @@ def remove_append_only_guards(apps, schema_editor):
     if schema_editor.connection.vendor != "postgresql":
         return
     quote = schema_editor.quote_name
+    schema_editor.execute(
+        f"DROP TRIGGER IF EXISTS {quote('commerce_refundexecution_no_delete')} "
+        f"ON {quote('commerce_refundexecution')}"
+    )
+    schema_editor.execute(
+        f"DROP FUNCTION IF EXISTS {quote('commerce_reject_refund_execution_delete')}()"
+    )
     for table in (
         "commerce_refundexecutionevent",
         "commerce_ledgerreversaljournal",
