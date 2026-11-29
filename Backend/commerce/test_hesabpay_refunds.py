@@ -20,7 +20,7 @@ class HesabPayRefundProviderTests(SimpleTestCase):
         second = base64.b64decode(encrypt_receiver_pin("123456"), validate=True)
         self.assertEqual(len(first[:16]), 16)
         self.assertNotEqual(first[:16], second[:16])
-        key = b"sandbox-api-key-for-tests"[:32].ljust(32, b"\\0")
+        key = b"sandbox-api-key-for-tests"[:32].ljust(32, bytes(1))
         decryptor = Cipher(algorithms.AES(key), modes.CBC(first[:16])).decryptor()
         padded = decryptor.update(first[16:]) + decryptor.finalize()
         unpadder = padding.PKCS7(algorithms.AES.block_size).unpadder()
