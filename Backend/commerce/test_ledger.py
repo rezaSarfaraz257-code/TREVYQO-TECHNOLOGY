@@ -275,9 +275,12 @@ class FinancialLedgerTests(TestCase):
         statements = (
             "TRUNCATE commerce_paymentevent",
             "TRUNCATE commerce_ledgerentry",
-            "TRUNCATE commerce_ledgerentry, commerce_ledgerjournal",
-            "TRUNCATE commerce_ledgerentry, commerce_ledgeraccount",
+            "TRUNCATE commerce_ledgerreversalentry, commerce_ledgerreversaljournal, commerce_ledgerentry, commerce_ledgerjournal",
+            "TRUNCATE commerce_ledgerreversalentry, commerce_ledgerreversaljournal, commerce_ledgerentry, commerce_ledgeraccount",
             "TRUNCATE commerce_refundreviewevent",
+            "TRUNCATE commerce_refundexecutionevent",
+            "TRUNCATE commerce_ledgerreversalentry, commerce_ledgerreversaljournal",
+            "TRUNCATE commerce_ledgerreversalentry, commerce_ledgerreversaljournal, commerce_refundexecutionevent, commerce_refundexecution",
         )
         for sql in statements:
             with self.subTest(sql=sql):
