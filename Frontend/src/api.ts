@@ -301,6 +301,13 @@ export function getListingAssets(listingId: number) {
   return request<DigitalAsset[]>(`/listings/${listingId}/assets/`);
 }
 
+export function removeListingAsset(listingId: number, assetId: string) {
+  return request<void>(`/listings/${listingId}/assets/`, {
+    method: "DELETE",
+    body: JSON.stringify({ asset_id: assetId }),
+  });
+}
+
 export function submitListing(listingId: number) {
   return request<Listing>(`/listings/${listingId}/submit/`, { method: "POST", body: JSON.stringify({}) });
 }
