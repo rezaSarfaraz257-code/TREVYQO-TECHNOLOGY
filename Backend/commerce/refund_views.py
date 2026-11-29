@@ -9,7 +9,6 @@ from .refund_services import (
     request_full_refund,
     review_refund_request,
     execute_approved_refund,
-    execute_approved_refund,
 )
 
 
@@ -112,29 +111,3 @@ class StaffRefundExecuteView(APIView):
             "message": execution.provider_message,
         })
 
-
-
-class StaffRefundExecuteView(APIView):
-    permission_classes = [permissions.IsAdminUser]
-
-    def post(self, request, refund_id):
-        # The PIN is consumed synchronously and is never persisted or echoed.
-        pin = request.data.get("pin") if isinstance(request.data, dict) else None
-        if not isinstance(pin, str) or not pin:
-            return Response({"detail": "Receiver wallet PIN is required."}, status=400)
-        try:
-            execution = execute_approved_refund(
-                refund_id=refund_id, actor=request.user, receiver_pin=pin
-            )
-        except RefundRequest.DoesNotExist:
-            return Response({"detail": "Refund request not found."}, status=404)
-        except RefundWorkflowError as exc:
-            return Response({"code": exc.code, "detail": str(exc)}, status=exc.status_code)
-        return Response({
-            "refund_request_id": str(execution.refund_request_id),
-            "execution_id": str(execution.id),
-            "status": execution.status,
-            "provider_refund_executed": execution.status == "succeeded",
-            "provider_refund_transaction_id": execution.provider_refund_transaction_id,
-            "message": execution.provider_message,
-        })
