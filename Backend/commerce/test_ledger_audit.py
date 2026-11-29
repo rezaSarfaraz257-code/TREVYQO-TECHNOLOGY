@@ -146,6 +146,9 @@ class FinancialLedgerAuditTests(TestCase):
         # Normal application and direct SQL updates must remain blocked by the guard.
         with connection.cursor() as cursor:
             if connection.vendor == "postgresql":
+                # TestCase wraps each test in a transaction. Flush deferred FK
+                # events before PostgreSQL permits ALTER TABLE on this relation.
+                cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
                 cursor.execute(
                     "ALTER TABLE commerce_order "
                     "DISABLE TRIGGER commerce_order_snapshot_immutable"
