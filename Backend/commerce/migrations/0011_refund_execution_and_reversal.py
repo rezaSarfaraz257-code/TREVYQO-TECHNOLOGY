@@ -9,17 +9,18 @@ def install_append_only_guards(apps, schema_editor):
         return
     quote = schema_editor.quote_name
     function_name = quote("commerce_reject_financial_mutation")
+    dollar = "$" * 2
     schema_editor.execute(
         f"""
         CREATE OR REPLACE FUNCTION {quote("commerce_reject_refund_execution_delete")}()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS {dollar}
         BEGIN
             RAISE EXCEPTION 'Refund execution records cannot be deleted'
                 USING ERRCODE = '55000';
         END;
-        $
+        {dollar}
         """
     )
     schema_editor.execute(
