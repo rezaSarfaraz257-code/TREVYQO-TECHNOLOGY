@@ -5,11 +5,15 @@ on:
     branches: ["main", "feat/**", "fix/**"]
     paths:
       - "scripts/qa/**"
+      - "Backend/config/settings.py"
+      - "Backend/api/test_production_settings.py"
       - ".github/workflows/qa-operations.yml"
   pull_request:
     branches: ["main", "feat/**"]
     paths:
       - "scripts/qa/**"
+      - "Backend/config/settings.py"
+      - "Backend/api/test_production_settings.py"
       - ".github/workflows/qa-operations.yml"
 
 permissions:
@@ -43,3 +47,22 @@ jobs:
         run: |
           shellcheck --severity=warning scripts/qa/backup_postgres_encrypted.sh
           shellcheck --severity=warning scripts/qa/restore_postgres_isolated.sh
+
+  production-settings:
+    name: Production database fail-closed tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DJANGO_DEBUG: "true"
+    defaults:
+      run:
+        working-directory: Backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      - name: Run isolated production settings regression tests
+        run: python manage.py test api.test_production_settings
