@@ -594,6 +594,14 @@ class RefundExecution(models.Model):
                 raise ValidationError("Invalid refund execution state transition.")
         super().save(*args, **kwargs)
 
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]),
+                name="refund_execution_status_valid",
+            ),
+        ]
+
     def delete(self, *args, **kwargs):
         raise ValidationError("Refund execution records cannot be deleted.")
 
@@ -612,6 +620,14 @@ class RefundExecutionEvent(models.Model):
         if self.pk and type(self).objects.filter(pk=self.pk).exists():
             raise ValidationError("Refund execution events are immutable.")
         super().save(*args, **kwargs)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]),
+                name="refund_execution_event_status_valid",
+            ),
+        ]
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Refund execution events cannot be deleted.")
