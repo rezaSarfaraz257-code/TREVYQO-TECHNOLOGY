@@ -25,7 +25,15 @@ class PrivateAssetStorage(Storage):
                 querystring_expire=60,
                 file_overwrite=False,
                 custom_domain=None,
-                object_parameters={"ServerSideEncryption": "AES256"},
+                # AWS S3 supports this request header. Some S3-compatible providers,
+                # including Cloudflare R2, reject it because encryption is managed
+                # automatically by the provider. Disable it explicitly for those
+                # providers with PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION=false.
+                object_parameters=(
+                    {"ServerSideEncryption": "AES256"}
+                    if getattr(settings, "PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION", True)
+                    else {}
+                ),
             )
         elif backend == "filesystem":
             self._backend = FileSystemStorage(
