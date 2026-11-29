@@ -19,7 +19,7 @@ command -v age >/dev/null
 [[ -f "$PGPASSFILE" && ! -L "$PGPASSFILE" ]] || { echo "PGPASSFILE must be a regular, non-symlink file" >&2; exit 2; }
 [[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]] || { echo "PGPASSFILE must have mode 0600" >&2; exit 2; }
 [[ ! -L "$BACKUP_DIR" ]] || { echo "BACKUP_DIR must not be a symbolic link" >&2; exit 2; }
-mkdir -p -m 700 "$BACKUP_DIR"
+mkdir -p "$BACKUP_DIR"
 [[ -d "$BACKUP_DIR" && -w "$BACKUP_DIR" ]] || { echo "BACKUP_DIR is not a writable directory" >&2; exit 2; }
 [[ "$(stat -c '%a' "$BACKUP_DIR")" == "700" ]] || { echo "BACKUP_DIR must have mode 0700" >&2; exit 2; }
 
