@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
   getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getSellerOrders,
@@ -60,6 +60,7 @@ export default function App() {
   const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
   const [paymentAttempt, setPaymentAttempt] = useState<PaymentAttempt | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const catalogRequestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,22 +86,29 @@ export default function App() {
   }, []);
 
   const loadCatalog = useCallback(async (nextPage = 1, append = false) => {
+    catalogRequestRef.current?.abort();
+    const controller = new AbortController();
+    catalogRequestRef.current = controller;
     setLoading(true);
     setError(null);
     try {
-      const result = await getListings(searchTerm, selectedCategory, nextPage, undefined, ordering);
+      const result = await getListings(searchTerm, selectedCategory, nextPage, controller.signal, ordering);
+      if (controller.signal.aborted) return;
       setListings((current) => append ? [...current, ...result.results] : result.results);
       setHasMore(Boolean(result.next));
       setPage(nextPage);
     } catch (reason) {
-      setError(messageOf(reason));
+      if (!controller.signal.aborted) setError(messageOf(reason));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
+      if (catalogRequestRef.current === controller) catalogRequestRef.current = null;
     }
   }, [searchTerm, selectedCategory, ordering]);
 
   useEffect(() => {
+    catalogRequestRef.current?.abort();
     const controller = new AbortController();
+    catalogRequestRef.current = controller;
     let active = true;
     setLoading(true);
     getListings(searchTerm, selectedCategory, 1, controller.signal, ordering)
@@ -113,7 +121,11 @@ export default function App() {
       })
       .catch((reason: unknown) => { if (active) setError(messageOf(reason)); })
       .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); };
+    return () => {
+      active = false;
+      controller.abort();
+      if (catalogRequestRef.current === controller) catalogRequestRef.current = null;
+    };
   }, [searchTerm, selectedCategory, ordering]);
 
   const refreshOrders = useCallback(async () => {
@@ -142,14 +154,20 @@ export default function App() {
 
   useEffect(() => {
     if (view !== "library") return;
+    let active = true;
     const paidOrders = orders.filter((order) => order.status === "paid" || order.status === "fulfilled");
     paidOrders.forEach((order) => {
       if (order.item_kind === "digital_product" && !assetsByOrder[order.id]) {
         void getOrderAssets(order.id)
-          .then((assets) => setAssetsByOrder((current) => ({ ...current, [order.id]: assets })))
-          .catch(() => setAssetsByOrder((current) => ({ ...current, [order.id]: [] })));
+          .then((assets) => {
+            if (active) setAssetsByOrder((current) => ({ ...current, [order.id]: assets }));
+          })
+          .catch(() => {
+            if (active) setAssetsByOrder((current) => ({ ...current, [order.id]: [] }));
+          });
       }
     });
+    return () => { active = false; };
   }, [view, orders, assetsByOrder]);
 
   const visibleCount = useMemo(() => listings.length, [listings.length]);
@@ -231,6 +249,8 @@ export default function App() {
     setUser(null);
     setOrders([]);
     setAssetsByOrder({});
+    setSellerAssets({});
+    setSellerListings([]);
     setNotice({ kind: "success", message: "You have been signed out." });
     setView("marketplace");
   }
