@@ -119,8 +119,12 @@ export default function App() {
         setPage(1);
         setError(null);
       })
-      .catch((reason: unknown) => { if (active) setError(messageOf(reason)); })
-      .finally(() => { if (active) setLoading(false); });
+      .catch((reason: unknown) => {
+        if (active && !controller.signal.aborted) setError(messageOf(reason));
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted) setLoading(false);
+      });
     return () => {
       active = false;
       controller.abort();
