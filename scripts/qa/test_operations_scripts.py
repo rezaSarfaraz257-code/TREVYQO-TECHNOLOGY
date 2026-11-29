@@ -27,6 +27,18 @@ class OperationsScriptSafetyTests(unittest.TestCase):
                 encoding="utf-8",
             )
             tool.chmod(0o700)
+        (self.bin / "psql").write_text(
+            "#!/usr/bin/env bash\\nprintf '%s\\\\n' 'psql $*' >> \\"$COMMAND_LOG\\"\\n"
+            "if [[ \\"$*\\" == *--tuples-only* ]]; then printf '%s' \\"$FAKE_DATABASE_EXISTS\\"; fi\\n",
+            encoding="utf-8",
+        )
+        (self.bin / "sha256sum").write_text(
+            "#!/usr/bin/env bash\\nprintf '%s\\\\n' 'sha256sum $*' >> \\"$COMMAND_LOG\\"\\n"
+            "if [[ \\"$1\\" == --check ]]; then exit \\"$FAKE_CHECKSUM_STATUS\\"; fi\\n",
+            encoding="utf-8",
+        )
+        (self.bin / "psql").chmod(0o700)
+        (self.bin / "sha256sum").chmod(0o700)
         self.backup = self.root / "fixture.dump.age"
         self.backup.write_bytes(b"encrypted fixture")
         self.backup.with_name(self.backup.name + ".sha256").write_text("fixture\n")
@@ -106,6 +118,26 @@ class OperationsScriptSafetyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AGE_IDENTITY must have mode 0600", result.stderr)
         self.assert_no_database_mutation()
+
+    def test_existing_restore_database_is_never_overwritten(self):
+        result = self.run_restore(FAKE_DATABASE_EXISTS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("already exists", result.stderr)
+        self.assertNotIn("createdb ", self.log_text())
+
+    def test_checksum_failure_stops_before_database_access(self):
+        result = self.run_restore(FAKE_CHECKSUM_STATUS="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum validation failed", result.stderr)
+        self.assertNotIn("psql ", self.log_text())
+        self.assertNotIn("createdb ", self.log_text())
+
+    def test_insecure_password_file_is_rejected(self):
+        self.passfile.chmod(0o644)
+        result = self.run_restore()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PGPASSFILE must have mode 0600", result.stderr)
+        self.assertNotIn("psql ", self.log_text())
 
     def test_backup_fails_closed_without_database_configuration(self):
         result = subprocess.run(
