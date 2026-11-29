@@ -244,6 +244,8 @@ def execute_approved_refund(*, refund_id, actor, receiver_pin):
         raise RefundWorkflowError("A requester cannot execute their own refund.")
     if refund.status != RefundRequest.Status.APPROVED:
         raise RefundConflict("Only an approved refund can be executed.")
+    if refund.order.status not in {Order.Status.PAID, Order.Status.FULFILLED}:
+        raise RefundNotEligible("Only paid or fulfilled orders can be refunded.")
     attempt = refund.payment_attempt
     transaction_id = attempt.provider_transaction_id
     if (
