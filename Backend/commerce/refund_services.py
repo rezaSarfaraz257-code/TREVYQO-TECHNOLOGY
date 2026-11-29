@@ -341,3 +341,88 @@ def execute_approved_refund(*, refund_id, actor, receiver_pin):
             message="Provider confirmed refund but local ledger reversal needs manual reconciliation.",
             refund_transaction_id=result["transaction_id"],
         )
+
+
+
+def reconcile_unknown_refund_execution(*, execution_id, actor, provider_refund_transaction_id):
+    """Confirm a provider-side refund without ever submitting another refund request."""
+    if not actor.is_authenticated or not actor.is_staff:
+        raise RefundWorkflowError("Staff permission is required to reconcile refunds.")
+    if not isinstance(provider_refund_transaction_id, str) or not provider_refund_transaction_id or len(provider_refund_transaction_id) > 128:
+        raise RefundWorkflowError("A valid HesabPay refund transaction ID is required.")
+    execution = RefundExecution.objects.select_related("refund_request").filter(pk=execution_id).first()
+    if execution is None:
+        raise RefundWorkflowError("Refund execution was not found.")
+    if execution.status != RefundExecution.Status.UNKNOWN:
+        raise RefundConflict("Only an outcome-unknown refund execution can be reconciled.")
+    if execution.provider_refund_transaction_id and execution.provider_refund_transaction_id != provider_refund_transaction_id:
+        raise RefundConflict("The provider refund transaction ID does not match the recorded execution.")
+    merchant_account = getattr(settings, "HESABPAY_MERCHANT_ACCOUNT_NUMBER", "").strip()
+    configured_status = getattr(settings, "HESABPAY_SUCCESS_TRANSACTION_STATUS", "")
+    if not merchant_account or not configured_status or not configured_status.isdecimal():
+        raise RefundWorkflowError("HesabPay reconciliation settings are incomplete.")
+
+    try:
+        details = get_transaction_detail(provider_refund_transaction_id)
+    except HesabPayError as exc:
+        raise RefundNotEligible("The supplied refund transaction could not be verified with HesabPay.") from exc
+    status_value = details.get("status")
+    status_matches = (
+        not isinstance(status_value, bool)
+        and (
+            (isinstance(status_value, int) and str(status_value) == configured_status)
+            or (isinstance(status_value, str) and status_value == configured_status)
+        )
+    )
+    if (
+        details.get("hesab_transaction_id") != provider_refund_transaction_id
+        or details.get("from_account_number") != merchant_account
+        or not status_matches
+        or _provider_amount_minor_units(details.get("amount")) != execution.amount_minor_units
+    ):
+        raise RefundNotEligible("HesabPay refund transaction sender, status, or amount did not match.")
+
+    # Persist the provider reference before attempting the local reversal. If
+    # ledger posting fails, a later reconciliation can safely reuse this ID.
+    with transaction.atomic():
+        locked = RefundExecution.objects.select_for_update().get(pk=execution_id)
+        if locked.status != RefundExecution.Status.UNKNOWN:
+            raise RefundConflict("Refund execution state changed during reconciliation.")
+        if locked.provider_refund_transaction_id and locked.provider_refund_transaction_id != provider_refund_transaction_id:
+            raise RefundConflict("A different provider refund transaction is already recorded.")
+        if not locked.provider_refund_transaction_id:
+            locked.provider_refund_transaction_id = provider_refund_transaction_id
+            locked.provider_message = "Provider refund confirmed; local ledger reversal pending."
+            locked.save(update_fields=["provider_refund_transaction_id", "provider_message"])
+            RefundExecutionEvent.objects.create(
+                execution=locked, actor=actor, status=RefundExecution.Status.UNKNOWN,
+                message="Staff reconciled a successful provider refund; ledger reversal is pending.",
+            )
+
+    try:
+        with transaction.atomic():
+            locked = RefundExecution.objects.select_for_update().get(pk=execution_id)
+            if locked.status != RefundExecution.Status.UNKNOWN:
+                raise RefundConflict("Refund execution state changed during ledger reconciliation.")
+            _post_refund_reversal(
+                execution=locked,
+                provider_refund_transaction_id=provider_refund_transaction_id,
+            )
+            locked.status = RefundExecution.Status.SUCCEEDED
+            locked.provider_refund_transaction_id = provider_refund_transaction_id
+            locked.provider_message = "Provider refund reconciled and ledger reversal posted."
+            locked.completed_at = timezone.now()
+            locked.save(update_fields=[
+                "status", "provider_refund_transaction_id", "provider_message", "completed_at"
+            ])
+            RefundExecutionEvent.objects.create(
+                execution=locked, actor=actor, status=RefundExecution.Status.SUCCEEDED,
+                message="Provider refund transaction independently verified; immutable ledger reversal posted.",
+            )
+            return locked
+    except RefundWorkflowError:
+        raise
+    except Exception as exc:
+        raise RefundNotEligible(
+            "Provider refund is confirmed, but the ledger reversal remains unresolved; do not submit another refund."
+        ) from exc
