@@ -27,7 +27,7 @@ class ProductionDatabaseConfigurationTests(SimpleTestCase):
         else:
             env["DATABASE_URL"] = database_url
         return subprocess.run(
-            [sys.executable, "-c", "import config.settings"], cwd=BACKEND_DIR, env=env,
+            [sys.executable, "-c", "import config.settings; print(f'PRIVATE_ASSET_STORAGE_ENABLED = {config.settings.PRIVATE_ASSET_STORAGE_ENABLED}')"], cwd=BACKEND_DIR, env=env,
             capture_output=True, text=True, timeout=15, check=False,
         )
 
