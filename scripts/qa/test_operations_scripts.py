@@ -98,7 +98,7 @@ with open(os.environ["COMMAND_LOG"], "a", encoding="utf-8") as f:
     def write_checksum(self, archive):
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         archive.with_name(archive.name + ".sha256").write_text(
-            f"{digest}  {archive.name}\\n", encoding="utf-8"
+            f"{digest}  {archive.name}\n", encoding="utf-8"
         )
 
     def run_restore(self, **overrides):
@@ -183,7 +183,7 @@ with open(os.environ["COMMAND_LOG"], "a", encoding="utf-8") as f:
         self.assertEqual(list(temp_dir.iterdir()), [])
 
     def test_bad_backup_checksum_prevents_restore(self):
-        self.backup.with_name(self.backup.name + ".sha256").write_text("bad  fixture.dump.age\\n")
+        self.backup.with_name(self.backup.name + ".sha256").write_text("bad  fixture.dump.age\n")
         result = self.run_restore()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum validation failed", result.stderr)
