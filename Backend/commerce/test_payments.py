@@ -914,3 +914,21 @@ class HesabPayPaymentTests(TestCase):
                     )
         event.refresh_from_db()
         self.assertEqual(event.event_type, "payment_success")
+
+    def test_database_rejects_invalid_payment_event_enums(self):
+        attempt = self.create_attempt()
+        base = {
+            "attempt": attempt,
+            "provider": PaymentAttempt.Provider.HESABPAY,
+            "merchant_reference": str(attempt.id),
+            "payload_sha256": "a" * 64,
+            "signature_verified": True,
+        }
+        for values in (
+            {"event_type": "payment_refunded", "processing_result": "accepted"},
+            {"event_type": "payment_success", "processing_result": "silently_paid"},
+        ):
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        PaymentEvent.objects.create(**base, **values)
