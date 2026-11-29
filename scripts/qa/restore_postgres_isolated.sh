@@ -35,6 +35,10 @@ command -v psql >/dev/null
   exit 2
 }
 [[ -f "$AGE_IDENTITY" ]] || { echo "AGE_IDENTITY does not exist" >&2; exit 2; }
+[[ "$(stat -c %a "$AGE_IDENTITY")" == "600" ]] || {
+  echo "AGE_IDENTITY must have mode 0600" >&2
+  exit 2
+}
 [[ -f "$PGPASSFILE" ]] || { echo "PGPASSFILE does not exist" >&2; exit 2; }
 [[ "$(stat -c '%a' "$PGPASSFILE")" == "600" ]] || {
   echo "PGPASSFILE must have mode 0600" >&2
