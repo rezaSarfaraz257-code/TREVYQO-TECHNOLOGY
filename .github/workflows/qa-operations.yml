@@ -30,6 +30,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes shellcheck
+      - name: Run fail-closed safety tests (no live database)
+        run: python3 scripts/qa/test_operations_scripts.py
       - name: Validate Bash syntax
         run: |
           bash -n scripts/qa/backup_postgres_encrypted.sh
