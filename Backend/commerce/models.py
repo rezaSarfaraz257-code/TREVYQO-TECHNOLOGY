@@ -56,6 +56,26 @@ class Order(models.Model):
             models.Index(fields=["seller", "status", "created_at"], name="order_seller_status_idx"),
         ]
 
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            existing = type(self).objects.filter(pk=self.pk).values(
+                "buyer_id",
+                "seller_id",
+                "listing_id",
+                "item_title",
+                "item_kind",
+                "unit_price_minor_units",
+                "quantity",
+                "currency",
+                "idempotency_key",
+                "created_at",
+            ).first()
+            if existing:
+                immutable_fields = tuple(existing)
+                if any(existing[field] != getattr(self, field) for field in immutable_fields):
+                    raise ValidationError("Order purchase snapshot fields are immutable.")
+        super().save(*args, **kwargs)
+
     @property
     def total_minor_units(self):
         return self.unit_price_minor_units * self.quantity
