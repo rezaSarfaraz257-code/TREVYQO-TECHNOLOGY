@@ -64,6 +64,7 @@ export default function App() {
   const [expandedPaymentOrderId, setExpandedPaymentOrderId] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
+  const sessionGenerationRef = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,7 +137,9 @@ export default function App() {
   }, [searchTerm, selectedCategory, ordering]);
 
   const refreshOrders = useCallback(async () => {
+    const generation = sessionGenerationRef.current;
     const result = await getOrders();
+    if (generation !== sessionGenerationRef.current) return;
     setOrders(result.results);
     setPaymentAttemptsByOrder({});
     setExpandedPaymentOrderId(null);
@@ -149,14 +152,21 @@ export default function App() {
     }
     setExpandedPaymentOrderId(orderId);
     if (paymentAttemptsByOrder[orderId] || paymentAttemptsLoading[orderId]) return;
+    const generation = sessionGenerationRef.current;
     setPaymentAttemptsLoading((current) => ({ ...current, [orderId]: true }));
     try {
       const attempts = await getPaymentAttempts(orderId);
-      setPaymentAttemptsByOrder((current) => ({ ...current, [orderId]: attempts }));
+      if (generation === sessionGenerationRef.current) {
+        setPaymentAttemptsByOrder((current) => ({ ...current, [orderId]: attempts }));
+      }
     } catch (reason) {
-      setNotice({ kind: "error", message: messageOf(reason) });
+      if (generation === sessionGenerationRef.current) {
+        setNotice({ kind: "error", message: messageOf(reason) });
+      }
     } finally {
-      setPaymentAttemptsLoading((current) => ({ ...current, [orderId]: false }));
+      if (generation === sessionGenerationRef.current) {
+        setPaymentAttemptsLoading((current) => ({ ...current, [orderId]: false }));
+      }
     }
   }
 
@@ -272,6 +282,7 @@ export default function App() {
   }
 
   function signOut() {
+    sessionGenerationRef.current += 1;
     clearSession();
     setUser(null);
     setOrders([]);
