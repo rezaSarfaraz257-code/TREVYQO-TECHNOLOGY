@@ -4,7 +4,7 @@ from collections import defaultdict
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Prefetch
 
-from commerce.models import LedgerAccount, LedgerEntry, LedgerJournal, RefundRequest
+from commerce.models import LedgerAccount, LedgerEntry, LedgerJournal, LedgerReversalEntry, LedgerReversalJournal, RefundExecution, RefundRequest
 
 
 class Command(BaseCommand):
@@ -94,14 +94,76 @@ class Command(BaseCommand):
         approved_refunds = RefundRequest.objects.filter(
             status=RefundRequest.Status.APPROVED,
             order__ledger_journal__isnull=False,
-        ).order_by("requested_at")[:limit]
+        ).exclude(execution__status=RefundExecution.Status.SUCCEEDED).order_by("requested_at")[:limit]
         refund_follow_up = [{
             "refund_request_id": str(refund.id),
             "order_id": str(refund.order_id),
             "amount_minor_units": refund.amount_minor_units,
             "currency": refund.currency,
+            "execution_status": getattr(getattr(refund, "execution", None), "status", None),
             "status": "approved_pending_provider_confirmation_and_reversal",
         } for refund in approved_refunds]
+
+        reversals = (
+            LedgerReversalJournal.objects.select_related(
+                "execution", "execution__refund_request__order", "original_journal"
+            ).prefetch_related(
+                Prefetch("entries", queryset=LedgerReversalEntry.objects.select_related("account"))
+            ).order_by("created_at", "id")[:limit]
+        )
+        reversal_items = []
+        for reversal in reversals:
+            entries = list(reversal.entries.all())
+            debit = sum(e.amount_minor_units for e in entries if e.side == LedgerReversalEntry.Side.DEBIT)
+            credit = sum(e.amount_minor_units for e in entries if e.side == LedgerReversalEntry.Side.CREDIT)
+            reasons = []
+            original = reversal.original_journal
+            execution = reversal.execution
+            if execution.status != RefundExecution.Status.SUCCEEDED:
+                reasons.append("execution_not_succeeded")
+            if execution.provider_refund_transaction_id != reversal.provider_refund_transaction_id:
+                reasons.append("provider_refund_reference_mismatch")
+            if reversal.gross_minor_units != original.gross_minor_units:
+                reasons.append("original_gross_mismatch")
+            if reversal.platform_fee_minor_units != original.platform_fee_minor_units:
+                reasons.append("original_fee_mismatch")
+            if reversal.seller_net_minor_units != original.seller_net_minor_units:
+                reasons.append("original_seller_net_mismatch")
+            if reversal.currency != original.currency:
+                reasons.append("currency_mismatch")
+            if debit != credit or debit != reversal.gross_minor_units:
+                reasons.append("unbalanced_reversal")
+            if any(entry.account.currency != reversal.currency for entry in entries):
+                reasons.append("account_currency_mismatch")
+            expected = {}
+            for original_entry in original.entries.select_related("account").all():
+                inverse = (
+                    LedgerReversalEntry.Side.CREDIT
+                    if original_entry.side == LedgerEntry.Side.DEBIT
+                    else LedgerReversalEntry.Side.DEBIT
+                )
+                expected[(original_entry.account_id, inverse)] = original_entry.amount_minor_units
+            actual = {}
+            for entry in entries:
+                key = (entry.account_id, entry.side)
+                if key in actual:
+                    reasons.append("duplicate_reversal_leg")
+                actual[key] = entry.amount_minor_units
+            if actual != expected:
+                reasons.append("reversal_entries_do_not_reverse_original")
+            if execution.refund_request.order.status != "refunded":
+                reasons.append("order_not_marked_refunded")
+            reversal_items.append({
+                "reversal_journal_id": str(reversal.id),
+                "refund_execution_id": str(execution.id),
+                "provider_refund_transaction_id": reversal.provider_refund_transaction_id,
+                "gross_minor_units": reversal.gross_minor_units,
+                "debit_minor_units": debit,
+                "credit_minor_units": credit,
+                "entry_count": len(entries),
+                "status": "healthy" if not reasons else "integrity_error",
+                "issues": reasons,
+            })
 
         healthy = sum(item["status"] == "healthy" for item in items)
         report = {
@@ -112,6 +174,10 @@ class Command(BaseCommand):
             "approved_refunds_pending_execution_and_reversal": len(refund_follow_up),
             "journals": items,
             "refunds_requiring_follow_up": refund_follow_up,
+            "checked_reversal_journals": len(reversal_items),
+            "healthy_reversal_journals": sum(item["status"] == "healthy" for item in reversal_items),
+            "reversal_journals_with_integrity_errors": sum(item["status"] != "healthy" for item in reversal_items),
+            "reversal_journals": reversal_items,
             "automatic_ledger_changes": 0,
             "automatic_order_state_changes": 0,
             "provider_calls": 0,
