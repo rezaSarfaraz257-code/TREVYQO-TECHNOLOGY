@@ -586,7 +586,7 @@ class RefundExecution(models.Model):
                 raise ValidationError("Refund execution facts are immutable.")
             allowed = {
                 self.Status.EXECUTING: {self.Status.SUCCEEDED, self.Status.REJECTED, self.Status.UNKNOWN},
-                self.Status.UNKNOWN: set(),
+                self.Status.UNKNOWN: {self.Status.SUCCEEDED},
                 self.Status.SUCCEEDED: set(),
                 self.Status.REJECTED: set(),
             }
