@@ -3,6 +3,26 @@ from django.core.files.storage import FileSystemStorage, Storage
 from django.utils.deconstruct import deconstructible
 
 
+class UnavailablePrivateAssetStorage(Storage):
+    """Fail closed when no durable private object-storage provider is configured."""
+
+    def _unavailable(self, *args, **kwargs):
+        raise OSError(
+            "Private digital-asset storage is not configured. "
+            "Configure a private S3-compatible bucket before enabling digital delivery."
+        )
+
+    _open = _unavailable
+    _save = _unavailable
+    delete = _unavailable
+    exists = _unavailable
+    listdir = _unavailable
+    size = _unavailable
+    get_accessed_time = _unavailable
+    get_created_time = _unavailable
+    get_modified_time = _unavailable
+
+
 @deconstructible
 class PrivateAssetStorage(Storage):
     """Private storage adapter for local development and private S3-compatible buckets."""
@@ -40,8 +60,12 @@ class PrivateAssetStorage(Storage):
                 location=settings.PRIVATE_MEDIA_ROOT,
                 base_url=None,
             )
+        elif backend == "disabled":
+            self._backend = UnavailablePrivateAssetStorage()
         else:
-            raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem or s3.")
+            raise RuntimeError(
+                "PRIVATE_ASSET_STORAGE_BACKEND must be filesystem, s3, or disabled."
+            )
 
     def _open(self, name, mode="rb"):
         return self._backend.open(name, mode)
