@@ -140,8 +140,23 @@ class FinancialLedgerAuditTests(TestCase):
         )
         self.assertIn("platform_revenue_entry_mismatch", audited["issues"])
 
-    def test_order_snapshot_mismatch_is_detected(self):
-        Order.objects.filter(pk=self.order.pk).update(unit_price_minor_units=2600)
+    def test_order_snapshot_mismatch_is_detected_for_legacy_pre_guard_data(self):
+        # Simulate a row written before the immutable-snapshot migration existed.
+        # Normal application and direct SQL updates must remain blocked by the guard.
+        from importlib import import_module
+
+        guard_migration = import_module(
+            "commerce.migrations.0011_order_snapshot_immutable"
+        )
+        with connection.schema_editor() as schema_editor:
+            guard_migration.remove_order_snapshot_guard(None, schema_editor)
+            try:
+                Order.objects.filter(pk=self.order.pk).update(
+                    unit_price_minor_units=2600
+                )
+            finally:
+                guard_migration.install_order_snapshot_guard(None, schema_editor)
+
         report = self.audit()
         self.assertIn("order_gross_mismatch", report["journals"][0]["issues"])
 
