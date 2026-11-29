@@ -352,6 +352,26 @@ footer {
 .status-pill.awaiting_payment, .status-pill.pending { border-color: #6b5c3b; color: #e5d2a5; background: #272317; }
 .payment-state { display: grid; gap: 7px; margin: 20px 0; padding: 16px; border: 1px solid #615638; border-radius: 12px; color: #e2d3a8; background: #211e16; font-size: 13px; }
 .payment-state span { color: #b7ab8c; }
+.payment-attempt-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #303b50;
+  border-radius: 10px;
+  background: #0f1621;
+}
+.payment-attempt-row {
+  display: grid;
+  gap: 5px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #283244;
+  color: #d7dfef;
+  font-size: 12px;
+}
+.payment-attempt-row:last-child { padding-bottom: 0; border-bottom: 0; }
+.payment-attempt-row strong { text-transform: capitalize; }
+.payment-attempt-row > .muted { overflow-wrap: anywhere; }
 .library-card { display: grid; gap: 18px; }
 .asset-list { display: grid; gap: 10px; }
 .asset-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-top: 12px; border-top: 1px solid #293242; color: #dce3f0; font-size: 13px; }
