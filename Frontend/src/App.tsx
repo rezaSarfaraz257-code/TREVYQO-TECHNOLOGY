@@ -5,7 +5,7 @@ import {
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   updateSellerProfile, uploadListingAsset,
 } from "./api";
-import type { Category, DigitalAsset, Listing, Order, PaymentAttempt, UserProfile } from "./api";
+import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, UserProfile } from "./api";
 
 type View = "marketplace" | "orders" | "library" | "seller" | "auth";
 type Notice = { kind: "success" | "error" | "info"; message: string };
@@ -44,6 +44,7 @@ export default function App() {
   const [searchInput, setSearchInput] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
+  const [ordering, setOrdering] = useState<ListingOrdering>("-created_at");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -83,7 +84,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const result = await getListings(searchTerm, selectedCategory, nextPage);
+      const result = await getListings(searchTerm, selectedCategory, nextPage, undefined, ordering);
       setListings((current) => append ? [...current, ...result.results] : result.results);
       setHasMore(Boolean(result.next));
       setPage(nextPage);
@@ -92,11 +93,13 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, [searchTerm, selectedCategory]);
+  }, [searchTerm, selectedCategory, ordering]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let active = true;
-    getListings(searchTerm, selectedCategory, 1)
+    setLoading(true);
+    getListings(searchTerm, selectedCategory, 1, controller.signal, ordering)
       .then((result) => {
         if (!active) return;
         setListings(result.results);
@@ -106,8 +109,8 @@ export default function App() {
       })
       .catch((reason: unknown) => { if (active) setError(messageOf(reason)); })
       .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [searchTerm, selectedCategory]);
+    return () => { active = false; controller.abort(); };
+  }, [searchTerm, selectedCategory, ordering]);
 
   const refreshOrders = useCallback(async () => {
     const result = await getOrders();
@@ -259,9 +262,19 @@ export default function App() {
           </section>
           <section className="catalog" aria-labelledby="catalog-title">
             <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count">{visibleCount} shown</span></div>
-            <div className="category-list" aria-label="Filter by category">
+            <div className="catalog-controls">
+              <div className="category-list" aria-label="Filter by category">
               <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
               {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} key={category.id} onClick={() => { setLoading(true); setSelectedCategory(category.id); }} type="button">{category.name}</button>)}
+              </div>
+              <label className="sort-control">Sort by
+                <select value={ordering} onChange={(event) => { setLoading(true); setOrdering(event.target.value as ListingOrdering); }}>
+                  <option value="-created_at">Newest first</option>
+                  <option value="created_at">Oldest first</option>
+                  <option value="price_minor_units">Price: low to high</option>
+                  <option value="-price_minor_units">Price: high to low</option>
+                </select>
+              </label>
             </div>
             {error && <div className="notice" role="alert"><strong>Marketplace connection unavailable.</strong><span>{error}</span><button onClick={() => void loadCatalog(page)}>Retry</button></div>}
             {loading ? <div className="empty-state" aria-live="polite">Loading marketplace…</div> : !error && listings.length === 0 ? <div className="empty-state"><strong>No published offers yet.</strong><span>New products and services will appear here after seller and listing review.</span></div> : (
