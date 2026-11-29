@@ -33,13 +33,13 @@ checksum="$final.sha256"
 cleanup() { rm -f "$encrypted_tmp" "$checksum_tmp"; }
 trap cleanup EXIT INT TERM
 
+# The backup host needs only the public recipient. Keep the decryption identity
+# exclusively in the isolated restore environment; verify decryption there.
 pg_dump --no-password --format=custom --no-owner --no-acl \
   --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE" |
   age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted_tmp"
 
 [[ -s "$encrypted_tmp" ]] || { echo "age produced an empty backup" >&2; exit 1; }
-age --decrypt "$encrypted_tmp" | pg_restore --list
-
 digest="$(sha256sum "$encrypted_tmp" | awk '{print $1}')"
 printf '%s  %s\n' "$digest" "$(basename "$final")" > "$checksum_tmp"
 mv -- "$encrypted_tmp" "$final"
