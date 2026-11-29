@@ -71,9 +71,16 @@ class Order(models.Model):
                 "created_at",
             ).first()
             if existing:
-                immutable_fields = tuple(existing)
-                if any(existing[field] != getattr(self, field) for field in immutable_fields):
-                    raise ValidationError("Order purchase snapshot fields are immutable.")
+                update_fields = kwargs.get("update_fields")
+                selected_fields = None if update_fields is None else set(update_fields)
+                for field_name, old_value in existing.items():
+                    model_field = self._meta.get_field(field_name.removesuffix("_id"))
+                    if selected_fields is not None and not (
+                        field_name in selected_fields or model_field.name in selected_fields
+                    ):
+                        continue
+                    if old_value != getattr(self, field_name):
+                        raise ValidationError("Order purchase snapshot fields are immutable.")
         super().save(*args, **kwargs)
 
     @property
