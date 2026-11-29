@@ -109,6 +109,14 @@ class Migration(migrations.Migration):
             options={"ordering": ["created_at", "id"]},
         ),
         migrations.AddConstraint(
+            model_name="refundexecution",
+            constraint=models.CheckConstraint(condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]), name="refund_execution_status_valid"),
+        ),
+        migrations.AddConstraint(
+            model_name="refundexecutionevent",
+            constraint=models.CheckConstraint(condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]), name="refund_execution_event_status_valid"),
+        ),
+        migrations.AddConstraint(
             model_name="ledgerreversaljournal",
             constraint=models.CheckConstraint(condition=models.Q(gross_minor_units__gt=0), name="ledger_reversal_gross_positive"),
         ),
