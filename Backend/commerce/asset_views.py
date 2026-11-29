@@ -1,5 +1,6 @@
 from pathlib import PurePosixPath
 
+from django.conf import settings
 from django.db import transaction
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
@@ -20,6 +21,19 @@ from .assets import (
 from .models import AssetDownload, DigitalAsset, Order
 
 
+def storage_unavailable_response():
+    return Response(
+        {
+            "detail": (
+                "Private digital-asset storage is not configured. "
+                "Uploads and downloads are temporarily unavailable."
+            ),
+            "code": "private_asset_storage_unavailable",
+        },
+        status=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
+
+
 class ListingAssetView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
@@ -33,11 +47,15 @@ class ListingAssetView(APIView):
 
     def get(self, request, listing_id):
         listing = self.get_listing(request, listing_id)
+        if not settings.PRIVATE_ASSET_STORAGE_ENABLED:
+            return storage_unavailable_response()
         assets = DigitalAsset.objects.filter(listing=listing, is_active=True)
         return Response(DigitalAssetSerializer(assets, many=True).data)
 
     def post(self, request, listing_id):
         listing = self.get_listing(request, listing_id)
+        if not settings.PRIVATE_ASSET_STORAGE_ENABLED:
+            return storage_unavailable_response()
         if listing.kind != Listing.Kind.DIGITAL_PRODUCT:
             return Response(
                 {"detail": "Digital files can only be attached to digital-product listings."},
@@ -141,6 +159,8 @@ class OrderAssetListView(APIView):
                 {"detail": "This order is not a digital product."},
                 status=status.HTTP_409_CONFLICT,
             )
+        if not settings.PRIVATE_ASSET_STORAGE_ENABLED:
+            return storage_unavailable_response()
         assets = DigitalAsset.objects.filter(
             listing=order.listing, is_active=True, scan_status=DigitalAsset.ScanStatus.READY
         )
@@ -163,6 +183,8 @@ class OrderAssetDownloadView(APIView):
                     {"detail": "This order is not a digital product."},
                     status=status.HTTP_409_CONFLICT,
                 )
+            if not settings.PRIVATE_ASSET_STORAGE_ENABLED:
+                return storage_unavailable_response()
             asset = get_object_or_404(
                 DigitalAsset,
                 id=asset_id,
