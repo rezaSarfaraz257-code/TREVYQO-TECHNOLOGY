@@ -225,6 +225,26 @@ class DigitalDeliveryTests(TestCase):
         )
         self.assertEqual(denied.status_code, 429)
 
+    def test_seller_can_remove_draft_asset_with_json_request(self):
+        uploaded = self.upload(content=b"remove me")
+        self.assertEqual(uploaded.status_code, 201)
+        asset = DigitalAsset.objects.get(id=uploaded.data["id"])
+
+        self.client.force_authenticate(user=self.seller_user)
+        response = self.client.delete(
+            f"/api/v1/listings/{self.listing.id}/assets/",
+            {"asset_id": str(asset.id)},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 204)
+        asset.refresh_from_db()
+        self.assertFalse(asset.is_active)
+        self.assertFalse(
+            DigitalAsset.objects.filter(id=asset.id, is_active=True).exists()
+        )
+
+
     @patch("commerce.management.commands.scan_digital_assets.subprocess.run")
     def test_scanner_marks_clean_assets_ready_and_infected_assets_rejected(self, run):
         response = self.upload(content=b"scan me")
