@@ -170,24 +170,37 @@ def start_hesabpay_attempt(order_id, buyer, idempotency_key):
 
     with transaction.atomic():
         saved = PaymentAttempt.objects.select_for_update().get(pk=attempt.id)
-        saved.status = PaymentAttempt.Status.PENDING
-        saved.provider_session_id = session.session_id
+
+        # A provider webhook can arrive before the create-session HTTP response
+        # reaches this process. Never let the slower checkout response downgrade
+        # a terminal/reconciliation state written by that verified webhook.
+        if saved.provider_session_id and saved.provider_session_id != session.session_id:
+            raise PaymentUnavailable(
+                "HesabPay returned a session reference that conflicts with the verified callback."
+            )
+
+        fields = ["checkout_url", "expires_at", "updated_at"]
         saved.checkout_url = session.checkout_url
         saved.expires_at = session.expires_at
-        saved.failure_code = ""
-        saved.save(
-            update_fields=[
-                "status", "provider_session_id", "checkout_url",
-                "expires_at", "failure_code", "updated_at",
-            ]
-        )
+        if not saved.provider_session_id:
+            saved.provider_session_id = session.session_id
+            fields.append("provider_session_id")
+        if saved.status == PaymentAttempt.Status.INITIALIZING:
+            saved.status = PaymentAttempt.Status.PENDING
+            saved.failure_code = ""
+            fields.extend(["status", "failure_code"])
+        saved.save(update_fields=fields)
     return saved, True
 
 
 def _set_attempt_state(attempt_id, state, failure_code):
-    PaymentAttempt.objects.filter(pk=attempt_id).update(
-        status=state, failure_code=failure_code, updated_at=timezone.now()
-    )
+    # A provider timeout/error can race with a verified webhook. Only update an
+    # attempt that is still awaiting the provider response; never overwrite a
+    # terminal or reconciliation state already committed by the webhook.
+    PaymentAttempt.objects.filter(
+        pk=attempt_id,
+        status=PaymentAttempt.Status.INITIALIZING,
+    ).update(status=state, failure_code=failure_code, updated_at=timezone.now())
 
 
 def _amount_to_minor_units(value):
@@ -255,9 +268,16 @@ def process_hesabpay_webhook(payload):
 
     success = payload.get("success")
     if success is True:
-        try:
-            status_code = int(payload.get("status_code"))
-        except (ValueError, TypeError):
+        raw_status_code = payload.get("status_code")
+        if isinstance(raw_status_code, bool):
+            status_code = None
+        elif isinstance(raw_status_code, int):
+            status_code = raw_status_code
+        elif isinstance(raw_status_code, str) and raw_status_code.isdecimal():
+            status_code = int(raw_status_code)
+        else:
+            # Do not truncate fractional floats (e.g. 10.9) into a valid
+            # provider success code.
             status_code = None
         if status_code != 10 or not transaction_id:
             raise InvalidWebhook("Payment-success event is missing a confirmed transaction.")
@@ -278,10 +298,25 @@ def process_hesabpay_webhook(payload):
     digest = _payload_digest(payload)
     try:
         with transaction.atomic():
-            attempt = PaymentAttempt.objects.select_for_update().select_related("order").get(
+            # Match checkout's lock order (Order -> PaymentAttempt). The initial
+            # lookup is deliberately non-locking; both rows are then locked in
+            # the same order used by start_hesabpay_attempt to avoid deadlocks.
+            attempt_order_id = (
+                PaymentAttempt.objects.filter(
+                    id=reference, provider=PaymentAttempt.Provider.HESABPAY
+                )
+                .values_list("order_id", flat=True)
+                .first()
+            )
+            if attempt_order_id is None:
+                raise PaymentAttempt.DoesNotExist
+
+            order = Order.objects.select_for_update().get(pk=attempt_order_id)
+            attempt = PaymentAttempt.objects.select_for_update().get(
                 id=reference, provider=PaymentAttempt.Provider.HESABPAY
             )
-            order = Order.objects.select_for_update().get(pk=attempt.order_id)
+            if attempt.order_id != order.pk:
+                raise InvalidWebhook("Payment attempt order changed during webhook processing.")
 
             if session_id and attempt.provider_session_id and session_id != attempt.provider_session_id:
                 raise InvalidWebhook("Webhook session does not match the stored payment attempt.")
@@ -308,37 +343,100 @@ def process_hesabpay_webhook(payload):
                     raise InvalidWebhook(
                         "Provider transaction reference is already associated with another payment attempt."
                     )
+                # A provider reference is an idempotency identity, not permission
+                # to acknowledge a different event under the same reference.
+                if duplicate.event_type != event_type:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with a previously recorded event type."
+                    )
+                if amount_minor != duplicate.amount_minor_units:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded amount."
+                    )
+                if session_id != duplicate.session_id:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded session."
+                    )
+                failure_stage = (
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                )
+                if duplicate.failure_stage != failure_stage:
+                    raise InvalidWebhook(
+                        "Provider transaction reference conflicts with the previously recorded failure stage."
+                    )
                 return {"success": True, "duplicate": True}
 
             if session_id and not attempt.provider_session_id:
                 attempt.provider_session_id = session_id
 
             if event_type == "payment_success":
-                if order.status == Order.Status.AWAITING_PAYMENT and attempt.status not in {
-                    PaymentAttempt.Status.SUCCEEDED,
-                    PaymentAttempt.Status.REVIEW_REQUIRED,
-                }:
+                has_existing_transaction = bool(attempt.provider_transaction_id)
+                if (
+                    order.status == Order.Status.AWAITING_PAYMENT
+                    and not has_existing_transaction
+                    and attempt.status not in {
+                        PaymentAttempt.Status.SUCCEEDED,
+                        PaymentAttempt.Status.REVIEW_REQUIRED,
+                    }
+                ):
                     attempt.status = PaymentAttempt.Status.SUCCEEDED
                     attempt.provider_transaction_id = transaction_id
                     attempt.failure_code = ""
                     order.status = Order.Status.PAID
                     order.save(update_fields=["status", "updated_at"])
                     result = PaymentEvent.ProcessingResult.ACCEPTED
+                elif has_existing_transaction:
+                    # A second, distinct provider transaction on an attempt
+                    # already bound to a provider transaction is an exception.
+                    # Keep the original identity immutable: changing it could
+                    # detach a ledger journal or review record from its evidence.
+                    logger.error(
+                        "HesabPay reported a distinct successful transaction for attempt %s with an existing provider transaction.",
+                        attempt.id,
+                    )
+                    if attempt.status not in {
+                        PaymentAttempt.Status.SUCCEEDED,
+                        PaymentAttempt.Status.REVIEW_REQUIRED,
+                    }:
+                        # A persisted provider transaction on a non-terminal
+                        # attempt is inconsistent evidence. Freeze the attempt
+                        # for reconciliation without replacing its original ID.
+                        attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
+                        attempt.failure_code = "existing_transaction_requires_reconciliation"
+                        attempt.save(
+                            update_fields=[
+                                "status", "provider_session_id", "failure_code", "updated_at"
+                            ]
+                        )
+                    result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
                 else:
                     attempt.status = PaymentAttempt.Status.REVIEW_REQUIRED
                     attempt.provider_transaction_id = transaction_id
                     attempt.failure_code = "payment_received_order_not_payable"
                     result = PaymentEvent.ProcessingResult.REVIEW_REQUIRED
-                attempt.save(
-                    update_fields=[
-                        "status", "provider_transaction_id", "provider_session_id",
-                        "failure_code", "updated_at"
-                    ]
-                )
                 if result == PaymentEvent.ProcessingResult.ACCEPTED:
+                    attempt.save(
+                        update_fields=[
+                            "status", "provider_transaction_id", "provider_session_id",
+                            "failure_code", "updated_at"
+                        ]
+                    )
                     post_hesabpay_order_payment(order, attempt)
+                elif not has_existing_transaction:
+                    attempt.save(
+                        update_fields=[
+                            "status", "provider_transaction_id", "provider_session_id",
+                            "failure_code", "updated_at"
+                        ]
+                    )
             else:
-                failure_stage = str(payload.get("failure_stage") or "")[:64]
+                failure_stage = (
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                )
                 if order.status == Order.Status.PAID or attempt.status == PaymentAttempt.Status.SUCCEEDED:
                     result = PaymentEvent.ProcessingResult.IGNORED
                 elif attempt.status == PaymentAttempt.Status.REVIEW_REQUIRED:
@@ -362,7 +460,11 @@ def process_hesabpay_webhook(payload):
                 transaction_id=transaction_id,
                 session_id=session_id,
                 amount_minor_units=amount_minor,
-                failure_stage=str(payload.get("failure_stage") or "")[:64],
+                failure_stage=(
+                    str(payload.get("failure_stage") or "")[:64]
+                    if event_type == "payment_failure"
+                    else ""
+                ),
                 payload_sha256=digest,
                 signature_verified=True,
                 processing_result=result,
@@ -390,6 +492,30 @@ def process_hesabpay_webhook(payload):
                 transaction_id__isnull=True,
             ).first()
         if duplicate and duplicate.attempt_id == reference:
+            # The concurrent-writer recovery path must enforce the same event
+            # identity checks as the normal duplicate path. A unique-key race
+            # must never turn a conflicting callback into an acknowledged retry.
+            if duplicate.event_type != event_type:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with a previously recorded event type."
+                ) from exc
+            if amount_minor != duplicate.amount_minor_units:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded amount."
+                ) from exc
+            if session_id != duplicate.session_id:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded session."
+                ) from exc
+            failure_stage = (
+                str(payload.get("failure_stage") or "")[:64]
+                if event_type == "payment_failure"
+                else ""
+            )
+            if duplicate.failure_stage != failure_stage:
+                raise InvalidWebhook(
+                    "Provider transaction reference conflicts with the previously recorded failure stage."
+                ) from exc
             return {"success": True, "duplicate": True}
         if duplicate:
             raise InvalidWebhook(

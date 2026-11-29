@@ -1,5 +1,8 @@
+from unittest import skipUnless
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -7,6 +10,7 @@ from rest_framework.test import APIClient
 from api.models import Category, Listing, SellerProfile
 from commerce.ledger_services import post_hesabpay_order_payment
 from commerce.models import (
+    LedgerAccount,
     LedgerEntry,
     LedgerJournal,
     Order,
@@ -120,6 +124,62 @@ class RefundWorkflowTests(TestCase):
         self.assertEqual(denied.status_code, 409)
         self.assertEqual(RefundRequest.objects.count(), 0)
 
+    def test_refund_request_rejects_corrupted_existing_ledger_entries(self):
+        corrupt_order = Order.objects.create(
+            buyer=self.buyer,
+            seller=self.seller,
+            listing=self.listing,
+            item_title=self.listing.title,
+            item_kind=self.listing.kind,
+            unit_price_minor_units=2500,
+            quantity=1,
+            currency="AFN",
+            idempotency_key="refund-corrupt-order-001",
+            status=Order.Status.PAID,
+        )
+        corrupt_attempt = PaymentAttempt.objects.create(
+            order=corrupt_order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key="refund-corrupt-payment-001",
+            amount_minor_units=2500,
+            currency="AFN",
+            provider_transaction_id="refund-corrupt-provider-txn-001",
+        )
+        clearing = LedgerAccount.objects.get(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            currency="AFN",
+        )
+        corrupt_journal = LedgerJournal.objects.create(
+            order=corrupt_order,
+            payment_attempt=corrupt_attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=corrupt_attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=0,
+            seller_net_minor_units=2500,
+            currency="AFN",
+            description="Intentionally incomplete journal fixture",
+        )
+        LedgerEntry.objects.create(
+            journal=corrupt_journal,
+            account=clearing,
+            side=LedgerEntry.Side.DEBIT,
+            amount_minor_units=2500,
+        )
+
+        self.client.force_authenticate(user=self.buyer)
+        response = self.client.post(
+            f"/api/v1/orders/{corrupt_order.id}/refunds/",
+            {"reason": "Ledger verification must fail closed."},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY="refund-corrupt-ledger-001",
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(RefundRequest.objects.filter(order=corrupt_order).count(), 0)
+        self.assertEqual(LedgerJournal.objects.filter(order=corrupt_order).count(), 1)
+
     def test_different_idempotency_key_cannot_create_second_refund(self):
         self.client.force_authenticate(user=self.buyer)
         first = self.request_refund()
@@ -195,3 +255,40 @@ class RefundWorkflowTests(TestCase):
         event = RefundReviewEvent.objects.get()
         with self.assertRaises(ValidationError):
             event.delete()
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_refund_review_event_mutation(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-db-append-only")
+        self.client.force_authenticate(user=self.staff)
+        response = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = RefundReviewEvent.objects.get(refund_request_id=requested.data["id"])
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundreviewevent SET note = %s WHERE id = %s",
+                        ["tampered", str(event.pk)],
+                    )
+        event.refresh_from_db()
+        self.assertNotEqual(event.note, "tampered")
+
+    def test_database_rejects_invalid_refund_review_decision(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-invalid-decision")
+        refund = RefundRequest.objects.get(pk=requested.data["id"])
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                RefundReviewEvent.objects.create(
+                    refund_request=refund,
+                    actor=self.staff,
+                    decision="pending",
+                )

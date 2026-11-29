@@ -1,5 +1,8 @@
+from unittest import skipUnless
+
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.db import DatabaseError, connection, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -106,6 +109,37 @@ class FinancialLedgerTests(TestCase):
             account.currency = "USD"
             account.save()
 
+    def test_idempotent_retry_rejects_ledger_entry_on_wrong_side(self):
+        from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
+
+        clearing = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            currency="AFN",
+        )
+        journal = LedgerJournal.objects.create(
+            order=self.order,
+            payment_attempt=self.attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=self.attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=0,
+            seller_net_minor_units=2500,
+            currency="AFN",
+            description="Intentionally malformed test journal",
+        )
+        LedgerEntry.objects.create(
+            journal=journal,
+            account=clearing,
+            side=LedgerEntry.Side.CREDIT,
+            amount_minor_units=2500,
+        )
+
+        with self.assertRaises(LedgerPostingError):
+            post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerEntry.objects.filter(journal=journal).count(), 1)
+
     def test_zero_fee_uses_two_lines_and_keeps_full_seller_payable(self):
         from commerce.ledger_services import post_hesabpay_order_payment
 
@@ -158,3 +192,107 @@ class FinancialLedgerTests(TestCase):
         self.client.force_authenticate(user=self.buyer)
         denied = self.client.get("/api/v1/seller/ledger/")
         self.assertEqual(denied.status_code, 404)
+
+    def test_idempotent_retry_rejects_incomplete_existing_journal(self):
+        from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
+
+        clearing = LedgerAccount.objects.create(
+            account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
+            currency="AFN",
+        )
+        journal = LedgerJournal.objects.create(
+            order=self.order,
+            payment_attempt=self.attempt,
+            source=LedgerJournal.Source.HESABPAY_PAYMENT,
+            provider_transaction_id=self.attempt.provider_transaction_id,
+            gross_minor_units=2500,
+            platform_fee_minor_units=250,
+            seller_net_minor_units=2250,
+            currency="AFN",
+            description="Intentionally incomplete test journal",
+        )
+        LedgerEntry.objects.create(
+            journal=journal,
+            account=clearing,
+            side=LedgerEntry.Side.DEBIT,
+            amount_minor_units=2500,
+        )
+
+        with self.assertRaises(LedgerPostingError):
+            post_hesabpay_order_payment(self.order, self.attempt)
+
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertEqual(LedgerEntry.objects.filter(journal=journal).count(), 1)
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_mutation_of_posted_ledger(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        with override_settings(TREVYQO_PLATFORM_FEE_BPS=1000):
+            journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        account = entry.account
+
+        statements = (
+            (
+                "UPDATE commerce_ledgerentry SET amount_minor_units = 1 WHERE id = %s",
+                [str(entry.pk)],
+            ),
+            (
+                "UPDATE commerce_ledgeraccount SET currency = 'USD' WHERE id = %s",
+                [str(account.pk)],
+            ),
+            (
+                "UPDATE commerce_ledgerjournal SET description = 'tampered' WHERE id = %s",
+                [str(journal.pk)],
+            ),
+        )
+        for sql, params in statements:
+            with self.subTest(sql=sql):
+                with self.assertRaises(DatabaseError):
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(sql, params)
+
+        entry.refresh_from_db()
+        account.refresh_from_db()
+        journal.refresh_from_db()
+        self.assertGreater(entry.amount_minor_units, 0)
+        self.assertEqual(account.currency, "AFN")
+        self.assertNotEqual(journal.description, "tampered")
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_truncate_of_financial_audit_and_ledger_tables(self):
+        from commerce.ledger_services import post_hesabpay_order_payment
+
+        journal, _ = post_hesabpay_order_payment(self.order, self.attempt)
+        entry = LedgerEntry.objects.filter(journal=journal).first()
+        # PostgreSQL rejects truncating a referenced parent table by itself
+        # before a trigger can run. Include its referencing child table so each
+        # assertion exercises the append-only trigger, not the FK restriction.
+        statements = (
+            "TRUNCATE commerce_paymentevent",
+            "TRUNCATE commerce_ledgerentry",
+            "TRUNCATE commerce_ledgerentry, commerce_ledgerjournal",
+            "TRUNCATE commerce_ledgerentry, commerce_ledgeraccount",
+            "TRUNCATE commerce_refundreviewevent",
+        )
+        for sql in statements:
+            with self.subTest(sql=sql):
+                with self.assertRaises(DatabaseError) as raised:
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            # Flush deferred FK events first so the failure below
+                            # proves the BEFORE TRUNCATE guard is enforcing policy.
+                            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+                            cursor.execute(sql)
+                self.assertIn(
+                    "Financial audit and posted ledger records are append-only",
+                    str(raised.exception),
+                )
+
+        self.assertEqual(LedgerJournal.objects.count(), 1)
+        self.assertGreater(LedgerEntry.objects.filter(journal=journal).count(), 0)
+        self.assertTrue(LedgerAccount.objects.filter(pk=entry.account_id).exists())

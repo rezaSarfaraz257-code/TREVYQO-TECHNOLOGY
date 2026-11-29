@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -86,27 +87,64 @@ class Command(BaseCommand):
 
             received_id = details.get("hesab_transaction_id")
             received_account = details.get("to_account_number")
+            provider_status = details.get("status")
+            configured_success_status = os.environ.get(
+                "HESABPAY_SUCCESS_TRANSACTION_STATUS", ""
+            ).strip()
+            # HesabPay explicitly distinguishes a found transaction from its
+            # payment status. Never infer success from lookup success or from
+            # an illustrative provider status value: require an operator-
+            # configured, exact status mapping and reject bool/float coercion.
+            status_matches = (
+                isinstance(configured_success_status, str)
+                and configured_success_status.isdecimal()
+                and not isinstance(provider_status, bool)
+                and (
+                    (isinstance(provider_status, int)
+                     and str(provider_status) == configured_success_status)
+                    or (
+                        isinstance(provider_status, str)
+                        and provider_status.isdecimal()
+                        and provider_status == configured_success_status
+                    )
+                )
+            )
             received_minor = self.amount_to_minor_units(details.get("amount"))
+            # HesabPay documents that the amount received by the merchant can
+            # differ from the checkout total (fees or split transfers). Only
+            # compare against the order snapshot when the merchant explicitly
+            # attests that this integration receives the full checkout amount.
+            receiver_amount_mode = os.environ.get(
+                "HESABPAY_RECEIVED_AMOUNT_MATCH_MODE", ""
+            ).strip()
+            expected_receiver_minor = (
+                attempt.amount_minor_units
+                if receiver_amount_mode == "checkout_total"
+                else None
+            )
             account_matches = bool(
                 merchant_account
                 and isinstance(received_account, str)
                 and received_account == merchant_account
             )
             amount_matches = (
-                received_minor == attempt.amount_minor_units
-                if received_minor is not None
-                else False
+                expected_receiver_minor is not None
+                and received_minor == expected_receiver_minor
             )
+            transaction_matches = received_id == transaction_id
             item.update({
                 "provider_lookup": "found",
-                "provider_status": details.get("status"),
+                "provider_status": provider_status,
+                "provider_status_verified": status_matches,
                 "receiver_account_verified": account_matches,
                 "received_amount_minor_units": received_minor,
-                "matches_order_amount_snapshot": amount_matches,
-                "transaction_id_matches": received_id == transaction_id,
+                "expected_receiver_amount_minor_units": expected_receiver_minor,
+                "receiver_amount_match_mode": receiver_amount_mode or None,
+                "matches_expected_receiver_amount": amount_matches,
+                "transaction_id_matches": transaction_matches,
                 "decision": (
                     "candidate_for_manual_confirmation"
-                    if account_matches and amount_matches and received_id == transaction_id
+                    if status_matches and account_matches and amount_matches and transaction_matches
                     else "manual_review_required"
                 ),
             })

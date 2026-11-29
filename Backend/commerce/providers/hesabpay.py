@@ -44,8 +44,37 @@ def _api_key():
     return key
 
 
+def _validated_api_base_url():
+    value = getattr(settings, "HESABPAY_API_URL", "")
+    if not isinstance(value, str) or not value or len(value) > 512:
+        raise HesabPayConfigurationError("HesabPay API endpoint is invalid.")
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayConfigurationError("HesabPay API endpoint is invalid.") from exc
+    host = (parsed.hostname or "").lower()
+    # These are the documented merchant API origins. A suffix check would also
+    # trust arbitrary, potentially untrusted subdomains and send the API key there.
+    allowed_hosts = {"api-sandbox.hesab.com", "api.hesab.com"}
+    if (
+        parsed.scheme != "https"
+        or host not in allowed_hosts
+        or parsed.username
+        or parsed.password
+        or port not in (None, 443)
+        or parsed.path not in ("", "/")
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise HesabPayConfigurationError(
+            "HesabPay API endpoint must match a documented HTTPS merchant API host."
+        )
+    return f"https://{host}"
+
+
 def _request(method, path, payload=None):
-    base_url = settings.HESABPAY_API_URL.rstrip("/")
+    base_url = _validated_api_base_url()
     headers = {
         "Authorization": f"API-KEY {_api_key()}",
         "Accept": "application/json",
@@ -58,21 +87,27 @@ def _request(method, path, payload=None):
             headers=headers,
             json=payload,
             timeout=getattr(settings, "HESABPAY_TIMEOUT_SECONDS", 10),
+            # Never follow provider redirects with the merchant API key attached.
+            follow_redirects=False,
         )
     except httpx.RequestError as exc:
         raise HesabPayUnavailable("HesabPay did not return a confirmed response.") from exc
 
-    try:
-        data = response.json()
-    except ValueError as exc:
-        if response.status_code >= 500:
-            raise HesabPayUnavailable("HesabPay returned an unavailable response.") from exc
-        raise HesabPayProtocolError("HesabPay returned an invalid response.") from exc
-
+    # Only a direct 2xx response can carry a trusted provider result. In
+    # particular, a redirect body containing {"success": true} must never
+    # satisfy webhook signature verification.
     if response.status_code >= 500:
         raise HesabPayUnavailable("HesabPay is temporarily unavailable.")
     if response.status_code >= 400:
         raise HesabPayRejected("HesabPay rejected the request.")
+    if not 200 <= response.status_code < 300:
+        raise HesabPayProtocolError("HesabPay returned an unexpected redirect or status.")
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HesabPayProtocolError("HesabPay returned an invalid response.") from exc
+
     if not isinstance(data, dict):
         raise HesabPayProtocolError("HesabPay returned an unexpected response.")
     return data
@@ -84,16 +119,23 @@ def _decimal_json_number(value):
 
 
 def _validated_checkout_url(value):
-    if not isinstance(value, str) or len(value) > 2048:
+    if not isinstance(value, str) or not value or len(value) > 2048:
         raise HesabPayProtocolError("HesabPay returned an invalid checkout URL.")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayProtocolError("HesabPay returned a malformed checkout URL.") from exc
     host = (parsed.hostname or "").lower()
+    # The provider documents a single checkout origin. Do not trust every
+    # subdomain of hesab.com: a sibling host must never receive a customer.
     if (
         parsed.scheme != "https"
-        or not host
-        or not (host == "hesab.com" or host.endswith(".hesab.com"))
+        or host != "checkout.hesab.com"
         or parsed.username
         or parsed.password
+        or port not in (None, 443)
+        or parsed.fragment
     ):
         raise HesabPayProtocolError("HesabPay returned an untrusted checkout URL.")
     return value
@@ -104,7 +146,11 @@ def _validated_return_url(value):
         return ""
     if not isinstance(value, str) or len(value) > 200:
         raise HesabPayConfigurationError("HesabPay redirect URL is invalid.")
-    parsed = urlsplit(value)
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError as exc:
+        raise HesabPayConfigurationError("HesabPay redirect URL is invalid.") from exc
     allowed_schemes = {"https"} if settings.HESABPAY_ENVIRONMENT == "production" else {"https", "http"}
     host = (parsed.hostname or "").lower()
     if (
@@ -112,6 +158,8 @@ def _validated_return_url(value):
         or not host
         or parsed.username
         or parsed.password
+        or (settings.HESABPAY_ENVIRONMENT == "production" and port not in (None, 443))
+        or parsed.fragment
     ):
         raise HesabPayConfigurationError("HesabPay redirect URL must use a valid secure URL.")
     if settings.HESABPAY_ENVIRONMENT == "production":
@@ -186,7 +234,6 @@ def verify_webhook_signature(signature, timestamp):
         {"signature": signature, "timestamp": timestamp},
     )
     return data.get("success") is True
-
 
 
 def get_transaction_detail(transaction_id):

@@ -1,11 +1,13 @@
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest import skipUnless
 from unittest.mock import patch
 
 import httpx
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.db import IntegrityError
+from django.core.exceptions import ValidationError
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -17,6 +19,7 @@ from commerce.payment_services import (
     start_hesabpay_attempt,
 )
 from commerce.providers.hesabpay import (
+    HesabPayConfigurationError,
     HesabPayProtocolError,
     PaymentSession,
     create_payment_session,
@@ -139,6 +142,100 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(create_session.call_count, 1)
         self.assertEqual(PaymentAttempt.objects.count(), 1)
 
+    def test_fast_verified_webhook_is_not_downgraded_by_late_checkout_response(self):
+        def create_session_then_deliver_webhook(attempt, order):
+            session = self.session()
+            callback = {
+                "success": True,
+                "status_code": 10,
+                "transaction_id": "txn-webhook-before-checkout-response",
+                "user_id": str(attempt.id),
+                "session_id": session.session_id,
+                "amount": "25.00",
+                "signature": "verified-signature",
+                "timestamp": "1764350000",
+            }
+            webhook_response = self.client.post(
+                "/api/v1/webhooks/hesabpay/", callback, format="json"
+            )
+            self.assertEqual(webhook_response.status_code, 200)
+            return session
+
+        with (
+            patch(
+                "commerce.payment_services.create_payment_session",
+                side_effect=create_session_then_deliver_webhook,
+            ),
+            patch("commerce.payment_services.verify_webhook_signature", return_value=True),
+            self.settings(HESABPAY_API_KEY="sandbox-key", HESABPAY_ENVIRONMENT="sandbox"),
+        ):
+            response = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="fast-webhook-race-01",
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.order.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(order=self.order)
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(
+            attempt.provider_transaction_id,
+            "txn-webhook-before-checkout-response",
+        )
+        self.assertEqual(attempt.provider_session_id, self.session().session_id)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(PaymentEvent.objects.filter(attempt=attempt).count(), 1)
+
+    def test_provider_error_does_not_downgrade_verified_webhook_success(self):
+        from commerce.providers.hesabpay import HesabPayUnavailable
+
+        def deliver_webhook_then_lose_checkout_response(attempt, order):
+            callback = {
+                "success": True,
+                "status_code": 10,
+                "transaction_id": "txn-webhook-before-provider-timeout",
+                "user_id": str(attempt.id),
+                "session_id": self.session().session_id,
+                "amount": "25.00",
+                "signature": "verified-signature",
+                "timestamp": "1764350000",
+            }
+            webhook_response = self.client.post(
+                "/api/v1/webhooks/hesabpay/", callback, format="json"
+            )
+            self.assertEqual(webhook_response.status_code, 200)
+            raise HesabPayUnavailable("provider response timed out after webhook delivery")
+
+        with (
+            patch(
+                "commerce.payment_services.create_payment_session",
+                side_effect=deliver_webhook_then_lose_checkout_response,
+            ),
+            patch("commerce.payment_services.verify_webhook_signature", return_value=True),
+            self.settings(HESABPAY_API_KEY="sandbox-key", HESABPAY_ENVIRONMENT="sandbox"),
+        ):
+            response = self.client.post(
+                f"/api/v1/orders/{self.order.id}/payments/",
+                {},
+                format="json",
+                HTTP_IDEMPOTENCY_KEY="webhook-before-timeout-01",
+            )
+
+        self.assertEqual(response.status_code, 503)
+        self.order.refresh_from_db()
+        attempt = PaymentAttempt.objects.get(order=self.order)
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(
+            attempt.provider_transaction_id,
+            "txn-webhook-before-provider-timeout",
+        )
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+        self.assertEqual(PaymentEvent.objects.filter(attempt=attempt).count(), 1)
+
     def test_checkout_requires_merchant_credentials(self):
         with self.settings(HESABPAY_API_KEY=""):
             response = self.client.post(
@@ -254,6 +351,21 @@ class HesabPayPaymentTests(TestCase):
             with self.assertRaises(HesabPayProtocolError):
                 create_payment_session(attempt, self.order)
 
+    def test_provider_api_key_is_never_sent_to_untrusted_or_insecure_hosts(self):
+        for endpoint in (
+            "http://api-sandbox.hesab.com",
+            "https://hesab.com.attacker.example",
+            "https://api-sandbox.hesab.com:8443",
+            "https://user:pass@api-sandbox.hesab.com",
+        ):
+            with self.subTest(endpoint=endpoint):
+                with self.settings(
+                    HESABPAY_API_KEY="server-only-key",
+                    HESABPAY_API_URL=endpoint,
+                ):
+                    with self.assertRaises(HesabPayConfigurationError):
+                        verify_webhook_signature("signed", "1764350000")
+
     @patch("commerce.providers.hesabpay.httpx.request")
     def test_signature_verification_calls_provider_verification_endpoint(self, request):
         request.return_value = SimpleNamespace(
@@ -268,6 +380,20 @@ class HesabPayPaymentTests(TestCase):
         args, kwargs = request.call_args
         self.assertEqual(args[1], "https://api-sandbox.hesab.com/api/v1/hesab/webhooks/verify-signature")
         self.assertEqual(kwargs["json"], {"signature": "sig", "timestamp": "1764350000"})
+        self.assertIs(kwargs["follow_redirects"], False)
+
+    @patch("commerce.providers.hesabpay.httpx.request")
+    def test_signature_verification_rejects_redirect_even_with_success_json(self, request):
+        request.return_value = SimpleNamespace(
+            status_code=302, json=lambda: {"success": True}
+        )
+        with self.settings(
+            HESABPAY_API_KEY="server-only-key",
+            HESABPAY_API_URL="https://api-sandbox.hesab.com",
+        ):
+            with self.assertRaises(HesabPayProtocolError):
+                verify_webhook_signature("sig", "1764350000")
+        self.assertIs(request.call_args.kwargs["follow_redirects"], False)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_signed_validation_challenge_never_changes_an_order(self, verify):
@@ -307,6 +433,85 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
         self.assertEqual(LedgerEntry.objects.filter(journal__order=self.order).count(), 2)
         self.assertEqual(verify.call_count, 2)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_second_success_transaction_preserves_settled_attempt_and_ledger_identity(self, verify):
+        attempt = self.create_attempt()
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-original-settlement"),
+            format="json",
+        )
+        second = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-additional-payment"),
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        journal = LedgerJournal.objects.get(order=self.order)
+        self.assertEqual(PaymentEvent.objects.count(), 2)
+        additional_event = PaymentEvent.objects.get(
+            transaction_id="txn-additional-payment"
+        )
+
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(attempt.provider_transaction_id, "txn-original-settlement")
+        self.assertEqual(journal.provider_transaction_id, "txn-original-settlement")
+        self.assertEqual(
+            additional_event.processing_result,
+            PaymentEvent.ProcessingResult.REVIEW_REQUIRED,
+        )
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_success_with_existing_transaction_on_pending_attempt_requires_review(self, verify):
+        attempt = self.create_attempt()
+        attempt.provider_transaction_id = "txn-preexisting-unreconciled"
+        attempt.save(update_fields=["provider_transaction_id"])
+
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt, transaction_id="txn-new-success"),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        event = PaymentEvent.objects.get(transaction_id="txn-new-success")
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(
+            attempt.provider_transaction_id, "txn-preexisting-unreconciled"
+        )
+        self.assertEqual(
+            attempt.failure_code, "existing_transaction_requires_reconciliation"
+        )
+        self.assertEqual(event.processing_result, PaymentEvent.ProcessingResult.REVIEW_REQUIRED)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_success_webhook_ignores_failure_stage_and_duplicate_remains_idempotent(self, verify):
+        attempt = self.create_attempt()
+        payload = {
+            **self.success_payload(attempt),
+            "failure_stage": "provider_noise_not_applicable_to_success",
+        }
+        first = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+        second = self.client.post("/api/v1/webhooks/hesabpay/", payload, format="json")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 200)
+        self.assertTrue(second.data["duplicate"])
+        event = PaymentEvent.objects.get(attempt=attempt)
+        self.assertEqual(event.event_type, "payment_success")
+        self.assertEqual(event.failure_stage, "")
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_ledger_posting_failure_rolls_back_paid_transition_and_returns_retryable_error(self, verify):
@@ -374,6 +579,186 @@ class HesabPayPaymentTests(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
         self.assertEqual(PaymentEvent.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_fractional_provider_success_status_code_is_rejected(self, verify):
+        attempt = self.create_attempt()
+        payload = {**self.success_payload(attempt), "status_code": 10.9}
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/", payload, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_same_provider_transaction_reference_cannot_acknowledge_conflicting_event_type(
+        self, verify
+    ):
+        attempt = self.create_attempt()
+        success = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        conflicting_failure = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                "success": False,
+                "user_id": str(attempt.id),
+                "transaction_id": "txn-hesab-001",
+                "session_id": attempt.provider_session_id,
+                "reason": "conflicting_provider_event",
+                "signature": "verified-signature-again",
+                "timestamp": "1764350001",
+            },
+            format="json",
+        )
+
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(conflicting_failure.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.PAID)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.SUCCEEDED)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.filter(order=self.order).count(), 1)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_payment_event_is_immutable_audit_record(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = PaymentEvent.objects.get(attempt=attempt)
+
+        event.event_type = "payment_failure"
+        with self.assertRaises(ValidationError):
+            event.save()
+
+        with self.assertRaises(ValidationError):
+            event.delete()
+
+        self.assertEqual(PaymentEvent.objects.get(pk=event.pk).event_type, "payment_success")
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_duplicate_transaction_cannot_enrich_missing_amount(self, verify):
+        attempt = self.create_attempt()
+        first_payload = {
+            "success": False,
+            "user_id": str(attempt.id),
+            "transaction_id": "txn-hesab-no-amount",
+            "session_id": attempt.provider_session_id,
+            "reason": "provider_declined",
+            "signature": "verified-signature",
+            "timestamp": "1764350001",
+        }
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/", first_payload, format="json"
+        )
+        conflicting = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {**first_payload, "amount": "25.00", "timestamp": "1764350002"},
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflicting.status_code, 400)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        event = PaymentEvent.objects.get(transaction_id="txn-hesab-no-amount")
+        self.assertIsNone(event.amount_minor_units)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_duplicate_transaction_cannot_change_failure_stage(self, verify):
+        attempt = self.create_attempt()
+        merchant_transfer = {
+            "success": False,
+            "user_id": str(attempt.id),
+            "transaction_id": "txn-hesab-001",
+            "session_id": attempt.provider_session_id,
+            "failure_stage": "merchant_transfer",
+            "reason": "awaiting_merchant_transfer",
+            "signature": "verified-signature",
+            "timestamp": "1764350001",
+        }
+        first = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            merchant_transfer,
+            format="json",
+        )
+        conflicting = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            {
+                **merchant_transfer,
+                "failure_stage": "customer_payment",
+                "timestamp": "1764350002",
+            },
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(conflicting.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.REVIEW_REQUIRED)
+        self.assertEqual(PaymentEvent.objects.count(), 1)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
+
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_integrity_race_rejects_conflicting_duplicate_webhook_event(self, verify):
+        attempt = self.create_attempt()
+        duplicate = SimpleNamespace(
+            attempt_id=attempt.id,
+            event_type="payment_success",
+            amount_minor_units=2500,
+            session_id=attempt.provider_session_id,
+            failure_stage="",
+        )
+        no_duplicate = SimpleNamespace(first=lambda: None)
+        conflicting_duplicate = SimpleNamespace(first=lambda: duplicate)
+
+        with (
+            patch.object(
+                PaymentEvent.objects,
+                "filter",
+                side_effect=[no_duplicate, conflicting_duplicate],
+            ),
+            patch.object(
+                PaymentEvent.objects,
+                "create",
+                side_effect=IntegrityError("simulated concurrent unique-key collision"),
+            ),
+        ):
+            response = self.client.post(
+                "/api/v1/webhooks/hesabpay/",
+                {
+                    "success": False,
+                    "user_id": str(attempt.id),
+                    "transaction_id": "txn-hesab-001",
+                    "session_id": attempt.provider_session_id,
+                    "reason": "conflicting_provider_event",
+                    "signature": "verified-signature",
+                    "timestamp": "1764350001",
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.order.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.AWAITING_PAYMENT)
+        self.assertEqual(attempt.status, PaymentAttempt.Status.PENDING)
+        self.assertEqual(PaymentEvent.objects.count(), 0)
+        self.assertEqual(LedgerJournal.objects.count(), 0)
 
     @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
     def test_payment_failure_does_not_downgrade_verified_paid_order(self, verify):
@@ -506,3 +891,44 @@ class HesabPayPaymentTests(TestCase):
         ):
             with self.assertRaises(HesabPayProtocolError):
                 get_transaction_detail("requested-transaction")
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    @patch("commerce.payment_services.verify_webhook_signature", return_value=True)
+    def test_database_rejects_direct_payment_event_mutation(self, verify):
+        attempt = self.create_attempt()
+        response = self.client.post(
+            "/api/v1/webhooks/hesabpay/",
+            self.success_payload(attempt),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        event = PaymentEvent.objects.get(attempt=attempt)
+
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentevent SET event_type = %s WHERE id = %s",
+                        ["payment_failure", str(event.pk)],
+                    )
+        event.refresh_from_db()
+        self.assertEqual(event.event_type, "payment_success")
+
+    def test_database_rejects_invalid_payment_event_enums(self):
+        attempt = self.create_attempt()
+        base = {
+            "attempt": attempt,
+            "provider": PaymentAttempt.Provider.HESABPAY,
+            "merchant_reference": str(attempt.id),
+            "payload_sha256": "a" * 64,
+            "signature_verified": True,
+        }
+        for values in (
+            {"event_type": "payment_refunded", "processing_result": "accepted"},
+            {"event_type": "payment_success", "processing_result": "silently_paid"},
+        ):
+            with self.subTest(values=values):
+                with self.assertRaises(IntegrityError):
+                    with transaction.atomic():
+                        PaymentEvent.objects.create(**base, **values)
