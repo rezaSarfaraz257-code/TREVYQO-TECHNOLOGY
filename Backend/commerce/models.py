@@ -678,3 +678,110 @@ class LedgerReversalEntry(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Posted ledger reversal entries cannot be deleted.")
+
+
+class RefundExecution(models.Model):
+    class Status(models.TextChoices):
+        EXECUTING = "executing", "Executing"
+        SUCCEEDED = "succeeded", "Succeeded"
+        REJECTED = "rejected", "Rejected"
+        UNKNOWN = "unknown", "Outcome unknown; reconciliation required"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    refund_request = models.OneToOneField(RefundRequest, on_delete=models.PROTECT, related_name="execution")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="executed_refunds")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.EXECUTING, db_index=True)
+    original_transaction_id = models.CharField(max_length=128)
+    provider_refund_transaction_id = models.CharField(max_length=128, unique=True, null=True, blank=True)
+    amount_minor_units = models.PositiveBigIntegerField()
+    currency = models.CharField(max_length=3)
+    provider_message = models.CharField(max_length=240, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        old = type(self).objects.filter(pk=self.pk).first() if self.pk else None
+        if old:
+            immutable = ("refund_request_id", "actor_id", "original_transaction_id", "amount_minor_units", "currency", "started_at")
+            if any(getattr(old, f) != getattr(self, f) for f in immutable):
+                raise ValidationError("Refund execution facts are immutable.")
+            allowed = {self.Status.EXECUTING: {self.Status.SUCCEEDED, self.Status.REJECTED, self.Status.UNKNOWN}}
+            if self.status != old.status and self.status not in allowed.get(old.status, set()):
+                raise ValidationError("Invalid refund execution state transition.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Refund execution records cannot be deleted.")
+
+
+class RefundExecutionEvent(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    execution = models.ForeignKey(RefundExecution, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="refund_execution_events")
+    status = models.CharField(max_length=16, choices=RefundExecution.Status.choices)
+    message = models.CharField(max_length=240, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Refund execution events are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Refund execution events cannot be deleted.")
+
+
+class LedgerReversalJournal(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    execution = models.OneToOneField(RefundExecution, on_delete=models.PROTECT, related_name="reversal_journal")
+    original_journal = models.ForeignKey(LedgerJournal, on_delete=models.PROTECT, related_name="reversals")
+    provider_refund_transaction_id = models.CharField(max_length=128, unique=True)
+    gross_minor_units = models.PositiveBigIntegerField()
+    platform_fee_minor_units = models.PositiveBigIntegerField(default=0)
+    seller_net_minor_units = models.PositiveBigIntegerField()
+    currency = models.CharField(max_length=3)
+    description = models.CharField(max_length=180)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(gross_minor_units__gt=0), name="ledger_reversal_gross_positive"),
+            models.CheckConstraint(condition=models.Q(gross_minor_units=models.F("platform_fee_minor_units") + models.F("seller_net_minor_units")), name="ledger_reversal_amounts_balance"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger reversal journals are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger reversal journals cannot be deleted.")
+
+
+class LedgerReversalEntry(models.Model):
+    class Side(models.TextChoices):
+        DEBIT = "debit", "Debit"
+        CREDIT = "credit", "Credit"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    journal = models.ForeignKey(LedgerReversalJournal, on_delete=models.PROTECT, related_name="entries")
+    account = models.ForeignKey(LedgerAccount, on_delete=models.PROTECT, related_name="reversal_entries")
+    side = models.CharField(max_length=8, choices=Side.choices)
+    amount_minor_units = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["journal", "account", "side"], name="uniq_ledger_reversal_account_side"),
+            models.CheckConstraint(condition=models.Q(amount_minor_units__gt=0), name="ledger_reversal_entry_positive"),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Posted ledger reversal entries are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Posted ledger reversal entries cannot be deleted.")
