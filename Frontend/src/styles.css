@@ -390,6 +390,16 @@ footer {
 }
 .seller-offer-actions .secondary-button { flex: 0 1 auto; }
 .asset-upload { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #2a3342; }
+.asset-management {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #2a3342;
+}
+.asset-management > .text-button {
+  width: fit-content;
+  margin: 0;
+}
 .asset-status { color: #a7b7d8; font-size: 11px; }
 .asset-status-row {
   display: flex;
