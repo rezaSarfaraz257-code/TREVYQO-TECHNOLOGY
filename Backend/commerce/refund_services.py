@@ -348,6 +348,8 @@ def reconcile_unknown_refund_execution(*, execution_id, actor, provider_refund_t
     """Confirm a provider-side refund without ever submitting another refund request."""
     if not actor.is_authenticated or not actor.is_staff:
         raise RefundWorkflowError("Staff permission is required to reconcile refunds.")
+    if not getattr(settings, "HESABPAY_REFUNDS_ENABLED", False) or getattr(settings, "HESABPAY_ENVIRONMENT", "sandbox") != "sandbox":
+        raise RefundWorkflowError("Refund reconciliation is restricted to the enabled sandbox environment.")
     if not isinstance(provider_refund_transaction_id, str) or not provider_refund_transaction_id or len(provider_refund_transaction_id) > 128:
         raise RefundWorkflowError("A valid HesabPay refund transaction ID is required.")
     execution = RefundExecution.objects.select_related("refund_request").filter(pk=execution_id).first()
@@ -355,6 +357,8 @@ def reconcile_unknown_refund_execution(*, execution_id, actor, provider_refund_t
         raise RefundWorkflowError("Refund execution was not found.")
     if execution.status != RefundExecution.Status.UNKNOWN:
         raise RefundConflict("Only an outcome-unknown refund execution can be reconciled.")
+    if execution.refund_request.requested_by_id == actor.id:
+        raise RefundWorkflowError("A requester cannot reconcile their own refund.")
     if execution.provider_refund_transaction_id and execution.provider_refund_transaction_id != provider_refund_transaction_id:
         raise RefundConflict("The provider refund transaction ID does not match the recorded execution.")
     merchant_account = getattr(settings, "HESABPAY_MERCHANT_ACCOUNT_NUMBER", "").strip()
