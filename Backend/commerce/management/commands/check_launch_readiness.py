@@ -1,5 +1,6 @@
 import secrets
 import subprocess
+import tempfile
 
 from django.conf import settings
 from django.core.files.base import ContentFile
@@ -7,6 +8,30 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 
 from commerce.models import DigitalAsset
+
+
+EICAR_TEST_SIGNATURE = (
+    b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+)
+
+
+def clamav_detects_eicar(binary, timeout):
+    """Verify the live daemon detects the harmless industry-standard EICAR test signature."""
+    with tempfile.NamedTemporaryFile(
+        mode="wb", prefix="trevyqo-eicar-", suffix=".txt"
+    ) as sample:
+        sample.write(EICAR_TEST_SIGNATURE)
+        sample.flush()
+        result = subprocess.run(
+            [binary, "--no-summary", "--fdpass", sample.name],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    # clamdscan returns 1 when a virus/test signature is found, 0 when clean,
+    # and 2 for scanner errors. Only the expected detection is a pass.
+    return result.returncode == 1
 
 
 class Command(BaseCommand):
@@ -62,6 +87,7 @@ class Command(BaseCommand):
         else:
             record("private_s3_round_trip", False, "Skipped because private S3 is not configured.")
 
+        clam_daemon_ok = False
         try:
             result = subprocess.run(
                 [settings.CLAMDSCAN_BINARY, "--ping=3"],
@@ -70,16 +96,34 @@ class Command(BaseCommand):
                 timeout=min(max(settings.CLAMAV_SCAN_TIMEOUT_SECONDS, 1), 15),
                 check=False,
             )
-            clam_ok = result.returncode == 0
+            clam_daemon_ok = result.returncode == 0
             record(
                 "clamav_daemon",
-                clam_ok,
+                clam_daemon_ok,
                 "clamd responded to ping."
-                if clam_ok
+                if clam_daemon_ok
                 else f"clamd ping failed with exit code {result.returncode}.",
             )
         except Exception as exc:
             record("clamav_daemon", False, f"ClamAV daemon check failed ({type(exc).__name__}).")
+
+        if clam_daemon_ok:
+            try:
+                eicar_detected = clamav_detects_eicar(
+                    settings.CLAMDSCAN_BINARY,
+                    min(max(settings.CLAMAV_SCAN_TIMEOUT_SECONDS, 1), 30),
+                )
+                record(
+                    "clamav_eicar_detection",
+                    eicar_detected,
+                    "ClamAV detected the temporary EICAR test signature."
+                    if eicar_detected
+                    else "ClamAV did not detect the EICAR test signature; quarantine must remain fail-closed.",
+                )
+            except Exception as exc:
+                record("clamav_eicar_detection", False, f"EICAR scanner test failed ({type(exc).__name__}).")
+        else:
+            record("clamav_eicar_detection", False, "Skipped because the ClamAV daemon is unavailable.")
 
         sandbox_ready = (
             settings.HESABPAY_ENVIRONMENT == "sandbox"

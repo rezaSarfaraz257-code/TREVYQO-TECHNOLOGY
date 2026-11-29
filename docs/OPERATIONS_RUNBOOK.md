@@ -120,7 +120,7 @@ Run from `Backend/`:
 python manage.py check_launch_readiness
 ```
 
-The command checks PostgreSQL connectivity/vendor, private S3 configuration and a temporary object write/read/delete round trip, ClamAV daemon ping, and HesabPay sandbox configuration. A failure exits non-zero. It does not execute a payment, verify provider onboarding, run an EICAR test, verify virus-definition freshness, validate the bucket's public-access policy, or perform a backup/restore drill. It is intentionally non-destructive to orders and ledger records.
+The command checks PostgreSQL connectivity/vendor, private S3 configuration and a temporary object write/read/delete round trip, ClamAV daemon ping and detection of a temporary EICAR test signature, and HesabPay sandbox configuration. The EICAR sample is created in a temporary file and removed automatically; it is not uploaded as a user asset. A failure exits non-zero. It does not execute a payment, verify provider onboarding or virus-definition freshness, validate the bucket's public-access policy, or perform a backup/restore drill. It is intentionally non-destructive to orders and ledger records.
 
 ### Read-only operational audits
 
@@ -278,7 +278,7 @@ The service owner must retain:
 
 - `GET /api/v1/health/live/` is a dependency-free liveness probe: it confirms the Django process can serve a request and deliberately does not query PostgreSQL.
 - `GET /api/v1/health/` is the database readiness probe: it executes `SELECT 1` and returns HTTP 503 when PostgreSQL is unavailable. It does not validate S3, ClamAV, or HesabPay.
-- The launch readiness command does not test backup/restore, EICAR detection, provider transaction behavior, or independent policy review.
+- The launch readiness command does not test backup/restore, provider transaction behavior, virus-definition freshness, or independent policy review. Its EICAR probe verifies scanner detection only; run separate isolated asset-flow tests for quarantine, digest mismatch, and delivery blocking.
 - External infrastructure (managed PostgreSQL backup/PITR, private S3 policy, ClamAV worker, and HesabPay merchant onboarding) must be provisioned and verified outside GitHub CI.
 - Green CI proves only the checks defined in the workflow; it is not a deployment, financial, legal, accounting, or security certification.
 
