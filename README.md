@@ -78,7 +78,7 @@ For Cloudflare R2, provision a private bucket and configure these Render backend
 - `AWS_ACCESS_KEY_ID=<R2 access key id>`
 - `AWS_SECRET_ACCESS_KEY=<R2 secret access key>`
 
-Create an R2 API token scoped only to the required bucket with object read/write permissions. Keep the bucket private; do not configure a public custom domain for buyer assets. The application issues short-lived signed URLs only after its order and asset authorization checks. R2 manages encryption at rest automatically, so the AWS-specific `ServerSideEncryption: AES256` request parameter must be disabled for R2. The setting defaults to enabled for AWS S3 and can be explicitly disabled for compatible providers that manage encryption themselves.
+Create an R2 API token scoped only to the required bucket with object read/write permissions. Keep the bucket private; do not configure a public custom domain for buyer assets. Downloads are streamed through the authenticated Django endpoint only after buyer ownership, paid/fulfilled order state, active asset state, malware-scan readiness, and download-limit checks. The storage adapter does not expose public object URLs; bucket objects remain private. R2 manages encryption at rest automatically, so the AWS-specific `ServerSideEncryption: AES256` request parameter must be disabled for R2. The setting defaults to enabled for AWS S3 and can be explicitly disabled for compatible providers that manage encryption themselves.
 
 Do not put credentials or connection strings in source control. Configure them only in the hosting provider's secret environment settings. Object storage provisioning does not replace the separate ClamAV malware-scanning and acceptance requirements described in the production-readiness gates.
 
