@@ -91,42 +91,62 @@ export function hasSession() {
   return Boolean(localStorage.getItem(ACCESS_KEY) && localStorage.getItem(REFRESH_KEY));
 }
 
+let sessionGeneration = 0;
+let refreshInFlight: { generation: number; promise: Promise<string | null> } | null = null;
+
 export function clearSession() {
+  sessionGeneration += 1;
+  refreshInFlight = null;
   localStorage.removeItem(ACCESS_KEY);
   localStorage.removeItem(REFRESH_KEY);
 }
 
 function saveTokens(tokens: { access: string; refresh: string }) {
+  sessionGeneration += 1;
+  refreshInFlight = null;
   localStorage.setItem(ACCESS_KEY, tokens.access);
   localStorage.setItem(REFRESH_KEY, tokens.refresh);
 }
 
-let refreshInFlight: Promise<string | null> | null = null;
+function clearSessionIfCurrent(generation: number) {
+  if (generation !== sessionGeneration) return;
+  clearSession();
+}
 
 function refreshAccessToken(): Promise<string | null> {
-  if (refreshInFlight) return refreshInFlight;
-  refreshInFlight = (async () => {
-  const refresh = localStorage.getItem(REFRESH_KEY);
-  if (!refresh) return null;
-  const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ refresh }),
-  });
-  if (!response.ok) {
-    clearSession();
-    return null;
-  }
-  const payload = (await response.json()) as { access?: string; refresh?: string };
-  if (!payload.access) {
-    clearSession();
-    return null;
-  }
-  localStorage.setItem(ACCESS_KEY, payload.access);
-  if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
-  return payload.access;
+  const generation = sessionGeneration;
+  if (refreshInFlight?.generation === generation) return refreshInFlight.promise;
+
+  const promise = (async () => {
+    const refresh = localStorage.getItem(REFRESH_KEY);
+    if (!refresh) return null;
+    const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ refresh }),
+    });
+    if (generation !== sessionGeneration) return null;
+    if (!response.ok) {
+      clearSessionIfCurrent(generation);
+      return null;
+    }
+    const payload = (await response.json()) as { access?: string; refresh?: string };
+    if (generation !== sessionGeneration) return null;
+    if (!payload.access) {
+      clearSessionIfCurrent(generation);
+      return null;
+    }
+    localStorage.setItem(ACCESS_KEY, payload.access);
+    if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
+    return payload.access;
   })();
-  return refreshInFlight.finally(() => { refreshInFlight = null; });
+
+  refreshInFlight = { generation, promise };
+  void promise.then(
+    () => { if (refreshInFlight?.promise === promise) refreshInFlight = null; },
+    () => { if (refreshInFlight?.promise === promise) refreshInFlight = null; },
+  );
+  return promise;
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
