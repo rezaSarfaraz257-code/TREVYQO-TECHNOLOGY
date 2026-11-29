@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
-  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getSellerOrders,
+  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getPaymentAttempts, getSellerOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   updateSellerProfile, uploadListingAsset,
 } from "./api";
@@ -59,6 +59,9 @@ export default function App() {
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
   const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
   const [paymentAttempt, setPaymentAttempt] = useState<PaymentAttempt | null>(null);
+  const [paymentAttemptsByOrder, setPaymentAttemptsByOrder] = useState<Record<string, PaymentAttempt[]>>({});
+  const [paymentAttemptsLoading, setPaymentAttemptsLoading] = useState<Record<string, boolean>>({});
+  const [expandedPaymentOrderId, setExpandedPaymentOrderId] = useState<string | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
 
@@ -135,7 +138,27 @@ export default function App() {
   const refreshOrders = useCallback(async () => {
     const result = await getOrders();
     setOrders(result.results);
+    setPaymentAttemptsByOrder({});
+    setExpandedPaymentOrderId(null);
   }, []);
+
+  async function togglePaymentAttempts(orderId: string) {
+    if (expandedPaymentOrderId === orderId) {
+      setExpandedPaymentOrderId(null);
+      return;
+    }
+    setExpandedPaymentOrderId(orderId);
+    if (paymentAttemptsByOrder[orderId] || paymentAttemptsLoading[orderId]) return;
+    setPaymentAttemptsLoading((current) => ({ ...current, [orderId]: true }));
+    try {
+      const attempts = await getPaymentAttempts(orderId);
+      setPaymentAttemptsByOrder((current) => ({ ...current, [orderId]: attempts }));
+    } catch (reason) {
+      setNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setPaymentAttemptsLoading((current) => ({ ...current, [orderId]: false }));
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -255,6 +278,8 @@ export default function App() {
     setAssetsByOrder({});
     setSellerAssets({});
     setSellerListings([]);
+    setPaymentAttemptsByOrder({});
+    setExpandedPaymentOrderId(null);
     setNotice({ kind: "success", message: "You have been signed out." });
     setView("marketplace");
   }
@@ -373,6 +398,18 @@ export default function App() {
             <div className="order-top"><div><span className="eyebrow">ORDER {order.id.slice(0, 8).toUpperCase()}</span><h3>{order.item_title}</h3><span className="muted">Seller: {order.seller_name}</span></div><span className={`status-pill ${order.status}`}>{order.status.replaceAll("_", " ")}</span></div>
             <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div>
             {order.status === "awaiting_payment" && <button className="text-button" onClick={() => setNotice({ kind: "info", message: "If a payment attempt is pending or unresolved, do not start another payment. Contact support for reconciliation." })}>Payment help</button>}
+            <button className="text-button" type="button" aria-expanded={expandedPaymentOrderId === order.id} onClick={() => void togglePaymentAttempts(order.id)}>
+              {expandedPaymentOrderId === order.id ? "Hide payment attempts" : "View payment attempts"}
+            </button>
+            {expandedPaymentOrderId === order.id && <div className="payment-attempt-list" aria-live="polite">
+              {paymentAttemptsLoading[order.id] ? <span className="muted">Loading payment history…</span>
+                : (paymentAttemptsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No payment attempts recorded for this order.</span>
+                  : (paymentAttemptsByOrder[order.id] ?? []).map((attempt) => <div className="payment-attempt-row" key={attempt.id}>
+                    <div><strong>{attempt.provider} · {attempt.status.replaceAll("_", " ")}</strong><span className="muted">Updated {new Date(attempt.updated_at).toLocaleString()}</span></div>
+                    <span className="muted">{formatPrice(attempt.amount_minor_units, attempt.currency)}{attempt.expires_at ? ` · Expires ${new Date(attempt.expires_at).toLocaleString()}` : ""}</span>
+                    {attempt.failure_code && <span className="muted">Reference: {attempt.failure_code}</span>}
+                  </div>)}
+            </div>}
             {(order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product" && <button className="text-button" onClick={() => void openLibrary()}>Open purchased files →</button>}
           </article>)}</div>}
         </section>
