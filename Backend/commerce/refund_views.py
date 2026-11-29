@@ -9,6 +9,7 @@ from .refund_services import (
     request_full_refund,
     review_refund_request,
     execute_approved_refund,
+    reconcile_unknown_refund_execution,
 )
 
 
@@ -111,3 +112,26 @@ class StaffRefundExecuteView(APIView):
             "message": execution.provider_message,
         })
 
+
+
+
+class StaffRefundReconcileView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request, execution_id):
+        refund_transaction_id = request.data.get("provider_refund_transaction_id")
+        try:
+            execution = reconcile_unknown_refund_execution(
+                execution_id=execution_id,
+                actor=request.user,
+                provider_refund_transaction_id=refund_transaction_id,
+            )
+        except RefundWorkflowError as exc:
+            return Response({"code": exc.code, "detail": str(exc)}, status=exc.status_code)
+        return Response({
+            "execution_id": str(execution.id),
+            "status": execution.status,
+            "provider_refund_executed": execution.status == "succeeded",
+            "provider_refund_transaction_id": execution.provider_refund_transaction_id,
+            "message": execution.provider_message,
+        })
