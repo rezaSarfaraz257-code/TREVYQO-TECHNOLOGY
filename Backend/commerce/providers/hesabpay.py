@@ -263,7 +263,7 @@ def encrypt_receiver_pin(pin):
     if not isinstance(pin, str) or not pin.isascii() or not pin.isdigit() or not 4 <= len(pin) <= 32:
         raise HesabPayConfigurationError("Receiver wallet PIN must contain 4 to 32 ASCII digits.")
     api_key = _api_key()
-    key = api_key.encode("utf-8")[:32].ljust(32, b"\\0")
+    key = api_key.encode("utf-8")[:32].ljust(32, bytes(1))
     iv = os.urandom(16)
     padder = padding.PKCS7(algorithms.AES.block_size).padder()
     padded = padder.update(pin.encode("utf-8")) + padder.finalize()
