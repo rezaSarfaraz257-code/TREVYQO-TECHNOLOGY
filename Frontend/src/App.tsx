@@ -500,7 +500,7 @@ function SellerStudio({
   }, [onNotice]);
 
   useEffect(() => {
-    listings.filter((listing) => listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected"))
+    listings.filter((listing) => listing.kind === "digital_product")
       .forEach((listing) => {
         if (!assets[listing.id]) {
           void getListingAssets(listing.id)
@@ -550,6 +550,19 @@ function SellerStudio({
       onNotice({ kind: "success", message: "File uploaded to private quarantine. It is not downloadable until the malware scan succeeds." });
     } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
     finally { setBusy(false); }
+  }
+
+  async function refreshAssets(listingId: number) {
+    setBusy(true);
+    try {
+      const currentAssets = await getListingAssets(listingId);
+      setAssets((current) => ({ ...current, [listingId]: currentAssets }));
+      onNotice({ kind: "info", message: "File scan statuses have been refreshed from the server." });
+    } catch (reason) {
+      onNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function removeFile(listingId: number, assetId: string) {
@@ -630,10 +643,14 @@ function SellerStudio({
       <div className="seller-offers"><h3>Your offers</h3>{listings.length === 0 ? <div className="empty-state">No seller offers found.</div> : listings.map((listing) => <article className="seller-offer" key={listing.id}>
         <div className="seller-offer-head"><div><strong>{listing.title}</strong><span className="muted">{formatPrice(listing.price_minor_units, listing.currency)} · {listing.kind.replaceAll("_", " ")}</span></div><span className="status-pill">{listing.status.replaceAll("_", " ")}</span></div>
         {listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected") && <div className="asset-upload"><label>Upload product file<input type="file" disabled={busy || !user?.seller_profile.is_approved} onChange={(event) => void uploadFile(listing.id, event.currentTarget.files?.[0])} /></label><span className="muted">Private storage · up to 50 MiB · malware scan required</span></div>}
-        {(assets[listing.id] ?? []).map((asset) => <div className="asset-status-row" key={asset.id}>
-          <span className="asset-status">{asset.original_filename}<small>{asset.scan_status.replaceAll("_", " ")}</small></span>
-          {(listing.status === "draft" || listing.status === "rejected") && <button className="text-button" type="button" disabled={busy} onClick={() => void removeFile(listing.id, asset.id)}>Remove</button>}
-        </div>)}
+        {listing.kind === "digital_product" && <div className="asset-management">
+          <button className="text-button" type="button" disabled={busy} onClick={() => void refreshAssets(listing.id)}>Refresh scan status</button>
+          {(assets[listing.id] ?? []).map((asset) => <div className="asset-status-row" key={asset.id}>
+            <span className="asset-status">{asset.original_filename}<small>{asset.scan_status.replaceAll("_", " ")}</small></span>
+            {(listing.status === "draft" || listing.status === "rejected") && <button className="text-button" type="button" disabled={busy} onClick={() => void removeFile(listing.id, asset.id)}>Remove</button>}
+          </div>)}
+          {(assets[listing.id] ?? []).length === 0 && <span className="muted">No active private assets attached.</span>}
+        </div>}
         {(listing.status === "draft" || listing.status === "rejected") && <div className="seller-offer-actions">
           <button className="secondary-button" disabled={busy} onClick={() => setEditingListing(listing)}>Edit draft</button>
           <button className="secondary-button" disabled={busy || !user?.seller_profile.is_approved} onClick={() => void handleSubmit(listing.id)}>Submit for review</button>
