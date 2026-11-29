@@ -97,15 +97,24 @@ if PRIVATE_MEDIA_ROOT == STATIC_ROOT or PRIVATE_MEDIA_ROOT in STATIC_ROOT.parent
     raise RuntimeError("PRIVATE_MEDIA_ROOT must be isolated from STATIC_ROOT.")
 CLAMDSCAN_BINARY = os.getenv("CLAMDSCAN_BINARY", "clamdscan")
 CLAMAV_SCAN_TIMEOUT_SECONDS = int(os.getenv("CLAMAV_SCAN_TIMEOUT_SECONDS", "60"))
-PRIVATE_ASSET_STORAGE_BACKEND = os.getenv("PRIVATE_ASSET_STORAGE_BACKEND", "filesystem" if DEBUG else "s3").strip().lower()
+# Production can start without object storage; private digital-asset operations remain
+# explicitly unavailable until a durable S3-compatible bucket is configured.
+PRIVATE_ASSET_STORAGE_BACKEND = os.getenv(
+    "PRIVATE_ASSET_STORAGE_BACKEND", "filesystem" if DEBUG else "disabled"
+).strip().lower()
 PRIVATE_ASSET_STORAGE_BUCKET = os.getenv("PRIVATE_ASSET_STORAGE_BUCKET", "").strip()
 PRIVATE_ASSET_STORAGE_REGION = os.getenv("PRIVATE_ASSET_STORAGE_REGION", "").strip()
 PRIVATE_ASSET_STORAGE_ENDPOINT_URL = os.getenv("PRIVATE_ASSET_STORAGE_ENDPOINT_URL", "").strip()
 PRIVATE_ASSET_STORAGE_PATH_STYLE = env_bool("PRIVATE_ASSET_STORAGE_PATH_STYLE", False)
-if PRIVATE_ASSET_STORAGE_BACKEND not in {"filesystem", "s3"}:
-    raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem or s3.")
-if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND != "s3":
-    raise RuntimeError("Production requires durable private S3-compatible asset storage.")
+PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION = env_bool("PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION", True)
+if PRIVATE_ASSET_STORAGE_BACKEND not in {"filesystem", "s3", "disabled"}:
+    raise RuntimeError("PRIVATE_ASSET_STORAGE_BACKEND must be filesystem, s3, or disabled.")
+if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND == "filesystem":
+    raise RuntimeError(
+        "Production cannot use ephemeral filesystem storage for private digital assets; "
+        "use s3 or disabled."
+    )
+PRIVATE_ASSET_STORAGE_ENABLED = PRIVATE_ASSET_STORAGE_BACKEND != "disabled"
 if PRIVATE_ASSET_STORAGE_BACKEND == "s3" and not PRIVATE_ASSET_STORAGE_BUCKET:
     raise RuntimeError("PRIVATE_ASSET_STORAGE_BUCKET is required for S3 asset storage.")
 if not DEBUG and PRIVATE_ASSET_STORAGE_BACKEND == "s3":

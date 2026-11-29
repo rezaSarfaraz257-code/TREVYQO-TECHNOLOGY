@@ -48,3 +48,8 @@ A future payment integration must verify provider signatures, bind provider tran
 - Configure a scheduled worker to run the scan command continuously. Until ClamAV is available and a file is scanned clean, downloads remain blocked.
 - Add backup, retention, encryption-at-rest, storage lifecycle, malware signature update, and incident-response policies before production launch.
 - The 50 MiB limit and extension allowlist are application-level controls; production ingress/body limits must be configured consistently.
+
+
+## Deployment without object storage
+
+When no durable private S3-compatible bucket is available, production defaults to `PRIVATE_ASSET_STORAGE_BACKEND=disabled`. The application starts normally, but private digital-asset upload, list, and download operations return HTTP 503 until storage is configured. This avoids both a deployment-wide outage and unsafe writes to ephemeral Render storage. Do not set the backend to `filesystem` in production.
