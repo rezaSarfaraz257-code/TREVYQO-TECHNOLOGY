@@ -595,6 +595,7 @@ class RefundExecution(models.Model):
         super().save(*args, **kwargs)
 
     class Meta:
+        ordering = ["-started_at", "-id"]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]),
@@ -622,6 +623,7 @@ class RefundExecutionEvent(models.Model):
         super().save(*args, **kwargs)
 
     class Meta:
+        ordering = ["created_at", "id"]
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(status__in=["executing", "succeeded", "rejected", "unknown"]),
