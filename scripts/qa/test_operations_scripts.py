@@ -100,6 +100,13 @@ class OperationsScriptSafetyTests(unittest.TestCase):
         self.assertIn("RESTORE_ENVIRONMENT", result.stderr)
         self.assert_no_database_mutation()
 
+    def test_insecure_age_identity_permissions_are_rejected(self):
+        self.identity.chmod(0o644)
+        result = self.run_restore()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AGE_IDENTITY must have mode 0600", result.stderr)
+        self.assert_no_database_mutation()
+
     def test_backup_fails_closed_without_database_configuration(self):
         result = subprocess.run(
             ["bash", str(BACKUP)],
