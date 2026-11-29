@@ -67,6 +67,17 @@ class CommerceOrderTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.unit_price_minor_units, 2599)
 
+    def test_unpersisted_in_memory_snapshot_change_does_not_block_status_update(self):
+        response = self.create_order(key="immutable-status-only-01")
+        self.assertEqual(response.status_code, 201)
+        order = Order.objects.get(id=response.data["id"])
+        order.unit_price_minor_units = 1
+        order.status = Order.Status.CANCELLED
+        order.save(update_fields=["status"])
+        order.refresh_from_db()
+        self.assertEqual(order.status, Order.Status.CANCELLED)
+        self.assertEqual(order.unit_price_minor_units, 2599)
+
     def test_database_rejects_direct_order_snapshot_mutation(self):
         response = self.create_order(key="immutable-sql-snapshot-01")
         self.assertEqual(response.status_code, 201)
