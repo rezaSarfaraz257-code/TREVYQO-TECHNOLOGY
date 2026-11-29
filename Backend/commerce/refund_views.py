@@ -8,6 +8,7 @@ from .refund_services import (
     RefundWorkflowError,
     request_full_refund,
     review_refund_request,
+    execute_approved_refund,
 )
 
 
@@ -22,7 +23,9 @@ def refund_payload(refund):
         "requested_at": refund.requested_at.isoformat(),
         "reviewed_at": refund.reviewed_at.isoformat() if refund.reviewed_at else None,
         "review_note": refund.review_note,
-        "provider_refund_executed": False,
+        "provider_refund_executed": bool(getattr(getattr(refund, "execution", None), "status", None) == "succeeded"),
+        "execution_status": getattr(getattr(refund, "execution", None), "status", None),
+        "provider_refund_transaction_id": getattr(getattr(refund, "execution", None), "provider_refund_transaction_id", None),
     }
 
 
@@ -79,3 +82,31 @@ class StaffRefundReviewView(APIView):
                 status=exc.status_code,
             )
         return Response(refund_payload(refund))
+
+
+
+class StaffRefundExecuteView(APIView):
+    permission_classes = [permissions.IsAdminUser]
+
+    def post(self, request, refund_id):
+        # PIN is used only for this synchronous provider call. It is never
+        # persisted, echoed, or included in an application-generated log.
+        pin = request.data.get("pin") if isinstance(request.data, dict) else None
+        if not isinstance(pin, str) or not pin:
+            return Response({"detail": "Receiver wallet PIN is required."}, status=400)
+        try:
+            execution = execute_approved_refund(
+                refund_id=refund_id, actor=request.user, receiver_pin=pin
+            )
+        except RefundRequest.DoesNotExist:
+            return Response({"detail": "Refund request not found."}, status=404)
+        except RefundWorkflowError as exc:
+            return Response({"code": exc.code, "detail": str(exc)}, status=exc.status_code)
+        return Response({
+            "refund_request_id": str(execution.refund_request_id),
+            "execution_id": str(execution.id),
+            "status": execution.status,
+            "provider_refund_executed": execution.status == "succeeded",
+            "provider_refund_transaction_id": execution.provider_refund_transaction_id,
+            "message": execution.provider_message,
+        })
