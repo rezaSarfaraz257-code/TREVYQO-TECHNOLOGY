@@ -28,12 +28,13 @@ mkdir -p "$BACKUP_DIR"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 base="trevyqo-${PGDATABASE}-${stamp}"
 plain="$(mktemp "${TMPDIR:-/tmp}/${base}.XXXXXX.dump")"
+plain_verify="${plain}.verify"
 encrypted_tmp="$BACKUP_DIR/.${base}.dump.age.partial"
 checksum_tmp="$BACKUP_DIR/.${base}.dump.age.sha256.partial"
 final="$BACKUP_DIR/${base}.dump.age"
 checksum="$final.sha256"
 cleanup() {
-  rm -f "$plain" "$encrypted_tmp" "$checksum_tmp"
+  rm -f "$plain" "$plain_verify" "$encrypted_tmp" "$checksum_tmp"
 }
 trap cleanup EXIT INT TERM
 
@@ -46,10 +47,10 @@ pg_restore --list "$plain" >/dev/null
 age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted_tmp" "$plain"
 [[ -s "$encrypted_tmp" ]] || { echo "age produced an empty backup" >&2; exit 1; }
 
-# Verify that the encrypted artifact decrypts to a valid PostgreSQL archive.
-age --decrypt --output "$plain.verify" "$encrypted_tmp"
-pg_restore --list "$plain.verify" >/dev/null
-rm -f "$plain.verify" "$plain"
+# Verify the encrypted artifact decrypts to a valid PostgreSQL archive.
+age --decrypt --output "$plain_verify" "$encrypted_tmp"
+pg_restore --list "$plain_verify" >/dev/null
+rm -f "$plain_verify" "$plain"
 
 sha256sum "$encrypted_tmp" > "$checksum_tmp"
 mv -- "$encrypted_tmp" "$final"
