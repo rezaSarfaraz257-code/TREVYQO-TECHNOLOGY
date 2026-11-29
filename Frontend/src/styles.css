@@ -383,6 +383,12 @@ footer {
 .seller-form small { color: #8794a8; font-size: 11px; line-height: 1.6; }
 .seller-offer { display: grid; gap: 14px; padding: 18px; border: 1px solid #2c3545; border-radius: 13px; background: #111822; }
 .seller-offer-head strong { display: block; color: #e8ecf4; }
+.seller-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.seller-offer-actions .secondary-button { flex: 0 1 auto; }
 .asset-upload { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid #2a3342; }
 .asset-status { color: #a7b7d8; font-size: 11px; }
 @media (max-width: 850px) {
