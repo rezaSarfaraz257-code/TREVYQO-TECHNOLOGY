@@ -69,6 +69,7 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
+    const generation = sessionGenerationRef.current;
     getCategories(controller.signal)
       .then((result) => { if (active) setCategories(result.results); })
       .catch((reason: unknown) => {
@@ -76,11 +77,13 @@ export default function App() {
       });
     if (hasSession()) {
       getMe()
-        .then((profile) => { if (active) setUser(profile); })
+        .then((profile) => {
+          if (active && generation === sessionGenerationRef.current) setUser(profile);
+        })
         .catch((reason: unknown) => {
           // A transient network or server error must not erase a still-valid refresh session.
           // The API client clears credentials itself when the refresh endpoint rejects them.
-          if (active) {
+          if (active && generation === sessionGenerationRef.current) {
             setUser(null);
             setNotice({ kind: "error", message: messageOf(reason) });
           }
@@ -500,14 +503,20 @@ function SellerStudio({
   }, [onNotice]);
 
   useEffect(() => {
+    let active = true;
     listings.filter((listing) => listing.kind === "digital_product")
       .forEach((listing) => {
         if (!assets[listing.id]) {
           void getListingAssets(listing.id)
-            .then((result) => setAssets((current) => ({ ...current, [listing.id]: result })))
-            .catch(() => setAssets((current) => ({ ...current, [listing.id]: [] })));
+            .then((result) => {
+              if (active) setAssets((current) => ({ ...current, [listing.id]: result }));
+            })
+            .catch(() => {
+              if (active) setAssets((current) => ({ ...current, [listing.id]: [] }));
+            });
         }
       });
+    return () => { active = false; };
   }, [listings, assets, setAssets]);
 
   async function createOffer(event: FormEvent<HTMLFormElement>) {
