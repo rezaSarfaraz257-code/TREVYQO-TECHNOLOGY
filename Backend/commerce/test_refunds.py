@@ -2,7 +2,7 @@ from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import DatabaseError, connection, transaction
+from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -279,3 +279,16 @@ class RefundWorkflowTests(TestCase):
                     )
         event.refresh_from_db()
         self.assertNotEqual(event.note, "tampered")
+
+    def test_database_rejects_invalid_refund_review_decision(self):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key="refund-invalid-decision")
+        refund = RefundRequest.objects.get(pk=requested.data["id"])
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                RefundReviewEvent.objects.create(
+                    refund_request=refund,
+                    actor=self.staff,
+                    decision="pending",
+                )
