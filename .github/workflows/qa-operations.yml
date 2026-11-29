@@ -1,0 +1,40 @@
+name: QA operations scripts
+
+on:
+  push:
+    branches: ["main", "feat/**", "fix/**"]
+    paths:
+      - "scripts/qa/**"
+      - ".github/workflows/qa-operations.yml"
+  pull_request:
+    branches: ["main", "feat/**"]
+    paths:
+      - "scripts/qa/**"
+      - ".github/workflows/qa-operations.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-operations-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shell-validation:
+    name: Backup and restore script validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes shellcheck
+      - name: Validate Bash syntax
+        run: |
+          bash -n scripts/qa/backup_postgres_encrypted.sh
+          bash -n scripts/qa/restore_postgres_isolated.sh
+      - name: Lint shell scripts
+        run: |
+          shellcheck --severity=style scripts/qa/backup_postgres_encrypted.sh
+          shellcheck --severity=style scripts/qa/restore_postgres_isolated.sh
