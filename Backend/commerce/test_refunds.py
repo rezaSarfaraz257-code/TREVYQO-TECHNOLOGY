@@ -433,6 +433,8 @@ class RefundWorkflowTests(TestCase):
 
 
     @override_settings(
+        HESABPAY_REFUNDS_ENABLED=True,
+        HESABPAY_ENVIRONMENT="sandbox",
         HESABPAY_MERCHANT_ACCOUNT_NUMBER="merchant-test-account",
         HESABPAY_SUCCESS_TRANSACTION_STATUS="10",
     )
