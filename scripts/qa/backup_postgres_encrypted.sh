@@ -52,7 +52,8 @@ age --decrypt --output "$plain_verify" "$encrypted_tmp"
 pg_restore --list "$plain_verify" >/dev/null
 rm -f "$plain_verify" "$plain"
 
-sha256sum "$encrypted_tmp" > "$checksum_tmp"
+digest="$(sha256sum "$encrypted_tmp" | awk '{print $1}')"
+printf '%s  %s\n' "$digest" "$(basename "$final")" > "$checksum_tmp"
 mv -- "$encrypted_tmp" "$final"
 mv -- "$checksum_tmp" "$checksum"
 trap - EXIT INT TERM
