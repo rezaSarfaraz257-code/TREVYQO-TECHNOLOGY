@@ -10,6 +10,7 @@ urlpatterns = [
     path("seller/ledger/", SellerLedgerSummaryView.as_view(), name="seller-ledger-summary"),
     path("staff/refunds/<uuid:refund_id>/review/", StaffRefundReviewView.as_view(), name="staff-refund-review"),
     path("staff/refunds/<uuid:refund_id>/execute/", StaffRefundExecuteView.as_view(), name="staff-refund-execute"),
+    path("staff/refunds/<uuid:refund_id>/execute/", StaffRefundExecuteView.as_view(), name="staff-refund-execute"),
     path("orders/", OrderListCreateView.as_view(), name="order-list-create"),
     path("orders/<uuid:order_id>/", OrderDetailView.as_view(), name="order-detail"),
     path("orders/<uuid:order_id>/cancel/", CancelOrderView.as_view(), name="order-cancel"),
