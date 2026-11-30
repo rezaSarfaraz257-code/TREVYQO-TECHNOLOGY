@@ -1,0 +1,31 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+
+from .entitlements import feature_enabled, organization_entitlements, within_usage_limit
+from .models import Membership, Organization, Plan, Subscription
+
+User = get_user_model()
+
+
+class EntitlementTests(TestCase):
+    def setUp(self):
+        user = User.objects.create_user(username="saas@example.com", email="saas@example.com", password="Safe-Unique-Password-91!")
+        self.organization = Organization.objects.create(name="SaaS", slug="saas", created_by=user)
+        Membership.objects.create(organization=self.organization, user=user, role=Membership.Role.OWNER)
+        self.plan = Plan.objects.create(code="starter", name="Starter", entitlements={
+            "features": {"custom_domain": True},
+            "limits": {"seats": 5},
+        })
+
+    def test_missing_or_inactive_subscription_fails_closed(self):
+        self.assertEqual(organization_entitlements(self.organization), {})
+        Subscription.objects.create(organization=self.organization, plan=self.plan, status=Subscription.Status.PAST_DUE)
+        self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+
+    def test_active_plan_feature_and_usage_entitlements(self):
+        Subscription.objects.create(organization=self.organization, plan=self.plan, status=Subscription.Status.ACTIVE)
+        self.assertTrue(feature_enabled(self.organization, "custom_domain"))
+        self.assertFalse(feature_enabled(self.organization, "unknown_feature"))
+        self.assertTrue(within_usage_limit(self.organization, "seats", 4))
+        self.assertFalse(within_usage_limit(self.organization, "seats", 5))
+        self.assertFalse(within_usage_limit(self.organization, "unknown_limit", 0))
