@@ -168,8 +168,11 @@ class FinancialLedgerTests(TestCase):
     def test_ledger_rejects_payment_amount_snapshot_mismatch(self):
         from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
 
-        self.attempt.amount_minor_units = 2499
-        self.attempt.save(update_fields=["amount_minor_units"])
+        # Simulate a legacy/corrupt row written outside the model layer;
+        # the posting service must still detect the persisted mismatch.
+        PaymentAttempt.objects.filter(pk=self.attempt.pk).update(
+            amount_minor_units=2499
+        )
         with self.assertRaises(LedgerPostingError):
             post_hesabpay_order_payment(self.order, self.attempt)
         self.assertEqual(LedgerJournal.objects.count(), 0)
