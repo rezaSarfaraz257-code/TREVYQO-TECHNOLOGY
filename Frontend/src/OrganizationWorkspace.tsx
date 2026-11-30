@@ -29,6 +29,7 @@ export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const selectedOrganizationIdRef = useRef<number | null>(null);
   const [workspaceOrganizationId, setWorkspaceOrganizationId] = useState<number | null>(null);
   const workspaceControllerRef = useRef<AbortController | null>(null);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
@@ -69,6 +70,7 @@ export default function OrganizationWorkspace() {
       setOrganizations(result.results);
       const activeId = selectedId !== null && result.results.some((item) => item.id === selectedId)
         ? selectedId : result.results[0]?.id ?? null;
+      selectedOrganizationIdRef.current = activeId;
       setSelectedId(activeId);
       if (activeId !== null) void loadWorkspaces(activeId);
       else {
@@ -90,6 +92,7 @@ export default function OrganizationWorkspace() {
         if (!active) return;
         setOrganizations(result.results);
         const firstOrganization = result.results[0] ?? null;
+        selectedOrganizationIdRef.current = firstOrganization?.id ?? null;
         setSelectedId(firstOrganization?.id ?? null);
         if (firstOrganization) void loadWorkspaces(firstOrganization.id);
       })
@@ -125,6 +128,7 @@ export default function OrganizationWorkspace() {
     try {
       const created = await createOrganization({ name, slug });
       setOrganizations((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+      selectedOrganizationIdRef.current = created.id;
       setSelectedId(created.id);
       void loadWorkspaces(created.id);
       form.reset();
@@ -154,8 +158,13 @@ export default function OrganizationWorkspace() {
     savingRef.current = true;
     setSaving(true); setError(null); setNotice(null);
     try {
-      const created = await createWorkspace({ organization: selected.id, name, slug });
-      setWorkspaces((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+      const organizationId = selected.id;
+      const created = await createWorkspace({ organization: organizationId, name, slug });
+      // The organization switcher remains usable while a workspace is being
+      // created. Never place a late response into another organization's list.
+      if (selectedOrganizationIdRef.current === organizationId) {
+        setWorkspaces((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+      }
       form.reset();
       setNotice("Workspace created.");
     } catch (reason) {
@@ -193,6 +202,7 @@ export default function OrganizationWorkspace() {
                 <label htmlFor="organization-switcher">Active organization</label>
                 <select id="organization-switcher" value={selectedId ?? ""} onChange={(event) => {
                   const organizationId = Number(event.target.value);
+                  selectedOrganizationIdRef.current = organizationId;
                   setSelectedId(organizationId);
                   void loadWorkspaces(organizationId);
                 }}>
