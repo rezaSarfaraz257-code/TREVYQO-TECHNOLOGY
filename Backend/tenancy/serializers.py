@@ -1,5 +1,6 @@
 from django.db import transaction
 from rest_framework import serializers
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 from .models import AuditEvent, Membership, Organization, Workspace
 
@@ -47,13 +48,18 @@ class WorkspaceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Organization not found.")
         return organization
 
+    @transaction.atomic
     def create(self, validated_data):
-        membership = Membership.objects.get(
+        # Lock the membership row so a concurrent role downgrade/removal cannot
+        # race the authorization check and workspace insertion.
+        membership = Membership.objects.select_for_update().filter(
             organization=validated_data["organization"],
             user=self.context["request"].user,
-        )
+        ).first()
+        if membership is None:
+            raise NotFound("Organization not found.")
         if membership.role not in {Membership.Role.OWNER, Membership.Role.ADMIN}:
-            raise serializers.ValidationError("Administrator privileges are required.")
+            raise PermissionDenied("Administrator privileges are required.")
         workspace = super().create(validated_data)
         AuditEvent.objects.create(
             organization=workspace.organization,
