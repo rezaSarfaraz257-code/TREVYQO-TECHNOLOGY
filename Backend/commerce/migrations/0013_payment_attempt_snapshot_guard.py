@@ -28,8 +28,7 @@ def install_payment_attempt_snapshot_guard(apps, schema_editor):
                     AND OLD.provider_transaction_id IS DISTINCT FROM NEW.provider_transaction_id)
                OR (OLD.checkout_url <> ''
                     AND OLD.checkout_url IS DISTINCT FROM NEW.checkout_url)
-               OR (OLD.expires_at IS NOT NULL
-                    AND OLD.expires_at IS DISTINCT FROM NEW.expires_at) THEN
+               THEN
                 RAISE EXCEPTION 'Payment provider references are write-once'
                     USING ERRCODE = '55000';
             END IF;
