@@ -1,6 +1,6 @@
-from django.contrib.auth import get_user_model
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
 
@@ -34,10 +34,35 @@ class EntitlementTests(TestCase):
         self.assertFalse(feature_enabled(self.organization, "custom_domain"))
         self.assertFalse(within_usage_limit(self.organization, "seats", 0))
 
+    def test_missing_subscription_period_end_fails_closed(self):
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=None,
+        )
+        self.assertEqual(organization_entitlements(self.organization), {})
+        self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+        self.assertFalse(within_usage_limit(self.organization, "seats", 0))
+
     def test_active_plan_feature_and_usage_entitlements(self):
-        Subscription.objects.create(organization=self.organization, plan=self.plan, status=Subscription.Status.ACTIVE)
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() + timedelta(days=30),
+        )
         self.assertTrue(feature_enabled(self.organization, "custom_domain"))
         self.assertFalse(feature_enabled(self.organization, "unknown_feature"))
         self.assertTrue(within_usage_limit(self.organization, "seats", 4))
         self.assertFalse(within_usage_limit(self.organization, "seats", 5))
         self.assertFalse(within_usage_limit(self.organization, "unknown_limit", 0))
+
+    def test_boolean_values_are_not_accepted_as_usage_counts(self):
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() + timedelta(days=30),
+        )
+        self.assertFalse(within_usage_limit(self.organization, "seats", True))
