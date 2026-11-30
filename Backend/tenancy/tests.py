@@ -18,10 +18,10 @@ class TenantBoundaryTests(TestCase):
 
     def test_organization_and_workspace_lists_are_membership_scoped(self):
         self.client.force_authenticate(user=self.other)
-        self.assertEqual(self.client.get("/api/v1/organizations/").data, [])
+        self.assertEqual(self.client.get("/api/v1/organizations/").data["results"], [])
         response = self.client.get("/api/v1/workspaces/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data, [])
+        self.assertEqual(response.data["results"], [])
 
     def test_non_member_cannot_create_workspace_in_another_tenant(self):
         self.client.force_authenticate(user=self.other)
