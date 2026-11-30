@@ -82,11 +82,22 @@ export default function OrganizationWorkspace() {
         ? selectedId : result.results[0]?.id ?? null;
       selectedOrganizationIdRef.current = activeId;
       setSelectedId(activeId);
-      if (activeId !== null) void loadWorkspaces(activeId);
-      else {
+      const activeOrganization = result.results.find((item) => item.id === activeId) ?? null;
+      if (activeId !== null) {
+        void loadWorkspaces(activeId);
+        if (activeOrganization?.role === "owner") void refreshMemberships(activeId);
+        else {
+          membershipControllerRef.current?.abort();
+          setMemberships([]);
+          setMembershipOrganizationId(null);
+        }
+      } else {
         workspaceControllerRef.current?.abort();
+        membershipControllerRef.current?.abort();
         setWorkspaces([]);
         setWorkspaceOrganizationId(null);
+        setMemberships([]);
+        setMembershipOrganizationId(null);
       }
     } catch (reason) {
       setError(errorMessage(reason));
@@ -172,9 +183,7 @@ export default function OrganizationWorkspace() {
     setMembershipBusyId(membership.id); setError(null); setNotice(null);
     try {
       await removeOrganizationMembership(organizationId, membership.id);
-      await refreshMemberships(organizationId);
       await loadOrganizations();
-      await refreshMemberships(organizationId);
       setNotice("Membership removed.");
     } catch (reason) { setError(errorMessage(reason)); }
     finally { membershipBusyRef.current = false; setMembershipBusyId(null); }
