@@ -33,7 +33,17 @@ Read-only response fields: `id`, `created_at`.
 
 Cross-tenant organization identifiers are not treated as proof of access. Non-members receive a generic validation/not-found response; members without an administrative role receive HTTP 403.
 
-### Pagination and errors
+#### Organization memberships
+
+- `GET /api/v1/organizations/<organization_id>/memberships/`: list memberships only when the caller is already a member of that organization.
+- `GET /api/v1/organizations/<organization_id>/memberships/<membership_id>/`: retrieve a membership within the caller's organization boundary.
+- `PATCH /api/v1/organizations/<organization_id>/memberships/<membership_id>/`: owners may change a membership between Admin and Member. This endpoint cannot assign the Owner role.
+- `DELETE /api/v1/organizations/<organization_id>/memberships/<membership_id>/`: owners may remove a membership.
+- Membership mutations lock the organization row and re-check the actor's Owner role and target membership inside one transaction. This serializes concurrent role changes and prevents removing or demoting the last Owner.
+- Successful role changes and removals append an immutable application-level audit event in the same transaction.
+- Owner transfer is deliberately not exposed yet; it requires a dedicated transfer workflow with re-authentication and explicit acceptance.
+
+## Pagination and errors
 
 The API uses the project's existing DRF page-number pagination contract (default page size 12). Keep the global pagination behavior stable for existing marketplace endpoints. Validation errors use DRF's standard field-error response; authorization failures use standard 401/403/404 semantics.
 
