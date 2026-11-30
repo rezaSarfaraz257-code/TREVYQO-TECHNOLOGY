@@ -435,3 +435,50 @@ export function createRefundRequest(orderId: string, reason: string, idempotency
 export function getSellerLedgerSummary() {
   return request<SellerLedgerSummary>("/seller/ledger/");
 }
+
+
+export interface OrganizationMembership {
+  id: number;
+  user: number;
+  role: "owner" | "admin" | "member";
+  created_at: string;
+}
+
+export function getOrganizationMemberships(organizationId: number, signal?: AbortSignal) {
+  return request<Page<OrganizationMembership>>(
+    `/organizations/${organizationId}/memberships/`,
+    { signal },
+  );
+}
+
+export function updateOrganizationMembership(
+  organizationId: number,
+  membershipId: number,
+  role: Extract<OrganizationMembership["role"], "admin" | "member">,
+) {
+  return request<OrganizationMembership>(
+    `/organizations/${organizationId}/memberships/${membershipId}/`,
+    { method: "PATCH", body: JSON.stringify({ role }) },
+  );
+}
+
+export function removeOrganizationMembership(organizationId: number, membershipId: number) {
+  return request<void>(
+    `/organizations/${organizationId}/memberships/${membershipId}/`,
+    { method: "DELETE" },
+  );
+}
+
+export function updateWorkspace(
+  workspaceId: number,
+  input: { name: string; slug: string },
+) {
+  return request<Workspace>(`/workspaces/${workspaceId}/`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteWorkspace(workspaceId: number) {
+  return request<void>(`/workspaces/${workspaceId}/`, { method: "DELETE" });
+}
