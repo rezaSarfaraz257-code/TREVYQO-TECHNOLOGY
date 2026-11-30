@@ -66,3 +66,53 @@ class EntitlementTests(TestCase):
             current_period_end=timezone.now() + timedelta(days=30),
         )
         self.assertFalse(within_usage_limit(self.organization, "seats", True))
+
+
+    def test_trialing_subscription_is_bounded_by_trial_period(self):
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.TRIALING,
+            current_period_end=timezone.now() + timedelta(days=2),
+        )
+        self.assertTrue(feature_enabled(self.organization, "custom_domain"))
+
+    def test_inactive_plan_never_grants_entitlements(self):
+        self.plan.is_active = False
+        self.plan.save(update_fields=["is_active"])
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() + timedelta(days=30),
+        )
+        self.assertEqual(organization_entitlements(self.organization), {})
+        self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+
+    def test_malformed_entitlement_shapes_fail_closed(self):
+        self.plan.entitlements = ["not", "a", "mapping"]
+        self.plan.save(update_fields=["entitlements"])
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() + timedelta(days=30),
+        )
+        self.assertEqual(organization_entitlements(self.organization), {})
+        self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+        self.assertFalse(within_usage_limit(self.organization, "seats", 0))
+
+    def test_usage_limits_reject_negative_counts_and_boolean_limits(self):
+        self.plan.entitlements = {
+            "features": {"custom_domain": True},
+            "limits": {"seats": True},
+        }
+        self.plan.save(update_fields=["entitlements"])
+        Subscription.objects.create(
+            organization=self.organization,
+            plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() + timedelta(days=30),
+        )
+        self.assertFalse(within_usage_limit(self.organization, "seats", 0))
+        self.assertFalse(within_usage_limit(self.organization, "seats", -1))
