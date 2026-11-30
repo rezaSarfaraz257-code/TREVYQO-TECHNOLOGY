@@ -1,0 +1,33 @@
+from .models import Membership, Subscription
+
+
+def organization_entitlements(organization):
+    """Return effective entitlements; inactive or missing subscriptions fail closed."""
+    try:
+        subscription = organization.subscription
+    except Subscription.DoesNotExist:
+        return {}
+    if subscription.status not in {Subscription.Status.ACTIVE, Subscription.Status.TRIALING}:
+        return {}
+    return subscription.plan.entitlements if subscription.plan.is_active else {}
+
+
+def feature_enabled(organization, feature):
+    """A feature is enabled only by an explicit boolean true in the active plan."""
+    return organization_entitlements(organization).get("features", {}).get(feature) is True
+
+
+def within_usage_limit(organization, limit_name, current_usage):
+    """Check an externally measured usage count against an explicit numeric limit."""
+    entitlements = organization_entitlements(organization)
+    limits = entitlements.get("limits", {})
+    limit = limits.get(limit_name)
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        return False
+    return isinstance(current_usage, int) and not isinstance(current_usage, bool) and 0 <= current_usage < limit
+
+
+def user_role(organization, user):
+    return Membership.objects.filter(
+        organization=organization, user=user
+    ).values_list("role", flat=True).first()
