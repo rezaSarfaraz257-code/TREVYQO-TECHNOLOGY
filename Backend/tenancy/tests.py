@@ -76,3 +76,7 @@ class TenantBoundaryTests(TestCase):
             event.save()
         with self.assertRaises(Exception):
             event.delete()
+        with self.assertRaises(Exception):
+            AuditEvent.objects.filter(pk=event.pk).update(action="bulk-tampered")
+        with self.assertRaises(Exception):
+            AuditEvent.objects.filter(pk=event.pk).delete()
