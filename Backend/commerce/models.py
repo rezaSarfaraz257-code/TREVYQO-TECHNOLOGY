@@ -234,6 +234,13 @@ class PaymentAttempt(models.Model):
             if existing:
                 update_fields = kwargs.get("update_fields")
                 selected_fields = None if update_fields is None else set(update_fields)
+                if selected_fields is not None:
+                    # Django accepts both a ForeignKey name ("order") and its
+                    # attname ("order_id") in update_fields. Normalize aliases
+                    # before checking immutable financial snapshot fields.
+                    for model_field in self._meta.concrete_fields:
+                        if model_field.name in selected_fields or model_field.attname in selected_fields:
+                            selected_fields.update((model_field.name, model_field.attname))
                 immutable_fields = (
                     "order_id",
                     "provider",
