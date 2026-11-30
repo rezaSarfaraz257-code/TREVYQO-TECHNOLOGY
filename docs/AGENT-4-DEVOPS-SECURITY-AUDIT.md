@@ -3,7 +3,7 @@
 **Audit date:** 2026-12-01  
 **Base commit:** `27056cb9071cb7b466c9738d87e14670e3af7fb0`  
 **Working branch:** `agent-4/devops-quality-production-readiness`  
-**Status:** Engineering changes staged for CI validation; production acceptance remains blocked.
+**Status:** Branch-specific Quality, QA operations, and encrypted PostgreSQL restore drill pass; Python dependency security gate remains failed; production acceptance remains blocked.
 
 ## Scope and safety
 
@@ -42,6 +42,15 @@ Latest baseline Quality run: [46488954870](https://github.com/rezaSarfaraz257-co
    - Git history secret scanning using Gitleaks.
 3. This audit record distinguishes CI/stub validation from live infrastructure acceptance.
 
+## Latest branch CI evidence — 2026-12-01
+
+Validated against branch HEAD `8f5d2648e190a49ab36f4a046fe4cce35d40fd72`:
+
+- Quality workflow `46500469141`: passed (PostgreSQL migration/integration, backend checks/tests, frontend typecheck/lint/build).
+- QA operations workflow `46500468991`: passed (backup/restore script safety and production database fail-closed tests).
+- PostgreSQL backup/restore drill `46500468973`: passed using disposable PostgreSQL 16 source/restore databases, ephemeral `age` encryption keys, checksum verification, and isolated restore validation. This proves the CI drill only; it does not prove production backup retention or RPO/RTO.
+- Security workflow `46500469050`: Gitleaks passed; npm audit passed; `pip-audit --strict` failed on known advisories in the shared pinned Django 5.2.8, Django REST Framework 3.16.1, and cryptography 46.0.3 dependencies. These versions are owned by shared backend dependency configuration; Agent 4 deliberately did not change them to avoid conflicting with Agent 1. Do not waive or suppress this gate. Coordinate a tested dependency upgrade with the owning agent, then rerun the audit.
+
 ## Security and reliability findings
 
 ### P1 — Production authentication token exposure
@@ -66,7 +75,7 @@ HesabPay remains sandbox-gated; no real merchant onboarding, webhook registratio
 
 ### P2 — Dependency and supply-chain checks
 
-Baseline Quality workflow used `npm install` and `pip install` but did not include dedicated vulnerability scanning or history secret scanning. The new isolated workflow adds those gates. Findings must be triaged; do not suppress vulnerabilities without a documented reason and owner.
+Baseline Quality workflow used `npm install` and `pip install` but did not include dedicated vulnerability scanning or history secret scanning. The isolated workflow adds those gates. The Python audit currently fails on the versions listed above; JavaScript audit and Gitleaks pass. Findings must be triaged; do not suppress vulnerabilities without a documented reason and owner.
 
 ### P2 — E2E and performance evidence
 
@@ -86,4 +95,4 @@ No browser E2E runner or production-like buyer/seller/checkout critical journey 
 
 **Not production-ready / not approved for live financial operations.**
 
-Code-level readiness is improved by branch-specific CI coverage and explicit dependency/secret scanning. The latest branch workflow must complete successfully before this branch can be called CI-green. A real database restore drill, production service validation, private storage/scanner acceptance, browser E2E, external payment evidence, and independent security/accounting approval remain unverified.
+Code-level readiness is improved by branch-specific CI coverage, a successful isolated encrypted PostgreSQL backup/restore drill, and explicit dependency/secret scanning. Quality and QA operations are green; the security workflow is not green because the Python dependency audit reports unresolved advisories. A real database restore drill, production service validation, private storage/scanner acceptance, browser E2E, external payment evidence, and independent security/accounting approval remain unverified.
