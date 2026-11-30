@@ -626,8 +626,19 @@ function SellerStudio({
   }, [onNotice]);
 
   useEffect(() => {
-    void refreshLedger();
-  }, [refreshLedger]);
+    let active = true;
+    getSellerLedgerSummary()
+      .then((summary) => {
+        if (active) setLedgerSummary(summary);
+      })
+      .catch((reason: unknown) => {
+        if (active) onNotice({ kind: "error", message: messageOf(reason) });
+      })
+      .finally(() => {
+        if (active) setLedgerLoading(false);
+      });
+    return () => { active = false; };
+  }, [onNotice]);
 
   const refreshSellerOrders = useCallback(async () => {
     setOrdersBusy(true);
@@ -642,8 +653,15 @@ function SellerStudio({
   }, [onNotice]);
 
   useEffect(() => {
-    void refreshSellerOrders();
-  }, [refreshSellerOrders]);
+    let active = true;
+    getSellerOrders()
+      .then((result) => { if (active) setSellerOrders(result.results); })
+      .catch((reason: unknown) => {
+        if (active) onNotice({ kind: "error", message: messageOf(reason) });
+      })
+      .finally(() => { if (active) setOrdersBusy(false); });
+    return () => { active = false; };
+  }, [onNotice]);
 
   useEffect(() => {
     let active = true;
