@@ -82,6 +82,17 @@ class MembershipSerializer(serializers.ModelSerializer):
         fields = ["id", "user", "role", "created_at"]
         read_only_fields = ["id", "user", "created_at"]
 
+    def validate(self, attrs):
+        unknown_fields = set(self.initial_data) - {"role"}
+        if unknown_fields:
+            raise serializers.ValidationError({
+                field: "This field is not editable through membership management."
+                for field in sorted(unknown_fields)
+            })
+        if not attrs:
+            raise serializers.ValidationError("Provide a role change.")
+        return attrs
+
     def validate_role(self, value):
         if value not in {Membership.Role.ADMIN, Membership.Role.MEMBER}:
             raise serializers.ValidationError("Only administrator or member roles can be assigned here.")
