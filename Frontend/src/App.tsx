@@ -56,7 +56,7 @@ export default function App() {
     : null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
-  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersLoading, setOrdersLoading] = useState(() => Boolean(getProviderReturnStatus()));
   const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
   const [sellerListingsLoading, setSellerListingsLoading] = useState(false);
@@ -187,7 +187,6 @@ export default function App() {
     const generation = sessionGenerationRef.current;
     const isCurrentSession = () => active && generation === sessionGenerationRef.current;
     if (view === "orders" || view === "library") {
-      setOrdersLoading(true);
       getOrders()
         .then((result) => { if (isCurrentSession()) setOrders(result.results); })
         .catch((reason: unknown) => {
@@ -196,7 +195,6 @@ export default function App() {
         .finally(() => { if (isCurrentSession()) setOrdersLoading(false); });
     }
     if (view === "seller") {
-      setSellerListingsLoading(true);
       getSellerListings()
         .then((result) => { if (isCurrentSession()) setSellerListings(result.results); })
         .catch((reason: unknown) => {
@@ -283,6 +281,7 @@ export default function App() {
       if (order.status !== "awaiting_payment") {
         setNotice({ kind: "info", message: `Order ${order.id} already exists with status: ${order.status}.` });
         await refreshOrders();
+        setOrdersLoading(true);
         setView("orders");
         return;
       }
@@ -293,6 +292,7 @@ export default function App() {
         window.location.assign(attempt.checkout_url);
       } else {
         setNotice({ kind: "info", message: `Payment status: ${attempt.status}. Do not retry while the outcome is unresolved. Check your orders for verified status.` });
+        setOrdersLoading(true);
         setView("orders");
       }
     } catch (reason) {
@@ -304,6 +304,7 @@ export default function App() {
 
   function openLibrary() {
     setAssetsByOrder({});
+    setOrdersLoading(true);
     setView("library");
   }
 
@@ -331,9 +332,9 @@ export default function App() {
         </a>
         <div className="nav-actions">
           <button className={view === "marketplace" ? "nav-link active" : "nav-link"} aria-current={view === "marketplace" ? "page" : undefined} onClick={() => { setView("marketplace"); setSelectedListing(null); }}>Marketplace</button>
-          {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} aria-current={view === "orders" ? "page" : undefined} onClick={() => setView("orders")}>Orders</button>}
+          {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} aria-current={view === "orders" ? "page" : undefined} onClick={() => { setOrdersLoading(true); setView("orders"); }}>Orders</button>}
           {user && <button className={view === "library" ? "nav-link active" : "nav-link"} aria-current={view === "library" ? "page" : undefined} onClick={() => openLibrary()}>My library</button>}
-          {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => setView("seller")}>Seller studio</button>}
+          {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => { setSellerListingsLoading(true); setView("seller"); }}>Seller studio</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
         </div>
       </nav>
@@ -509,7 +510,7 @@ function SellerStudio({
   const [busy, setBusy] = useState(false);
   const [profileBusy, setProfileBusy] = useState(false);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
-  const [ordersBusy, setOrdersBusy] = useState(false);
+  const [ordersBusy, setOrdersBusy] = useState(true);
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshSellerOrders = useCallback(async () => {
@@ -526,7 +527,6 @@ function SellerStudio({
 
   useEffect(() => {
     let active = true;
-    setOrdersBusy(true);
     getSellerOrders()
       .then((result) => { if (active) setSellerOrders(result.results); })
       .catch((reason: unknown) => {
