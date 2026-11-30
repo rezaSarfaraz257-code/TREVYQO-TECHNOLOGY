@@ -33,6 +33,11 @@ Read-only response fields: `id`, `created_at`.
 
 Cross-tenant organization identifiers are not treated as proof of access. Non-members receive a generic validation/not-found response; members without an administrative role receive HTTP 403.
 
+- `GET /api/v1/workspaces/<workspace_id>/`: retrieve a workspace only for an organization member.
+- `PATCH /api/v1/workspaces/<workspace_id>/`: Owners and Admins may update workspace name/slug; organization ownership is immutable and cannot be changed through this endpoint.
+- `DELETE /api/v1/workspaces/<workspace_id>/`: Owners and Admins may delete a workspace.
+- Workspace updates/deletions lock the organization and the actor's membership, re-check authority inside the transaction, and append an audit event atomically. Members retain read-only access; non-members receive 404.
+
 #### Organization memberships
 
 - `GET /api/v1/organizations/<organization_id>/memberships/`: list memberships only when the caller is already a member of that organization.
