@@ -651,7 +651,7 @@ function SellerStudio({
   }
 
   return (
-    <section className="workspace-page">
+    <section className="workspace-page" aria-busy={listingsLoading || ordersBusy}>
       <div className="section-heading"><div><p className="eyebrow">SELLER WORKSPACE</p><h2>Seller studio</h2></div><span className={user?.seller_profile.is_approved ? "status-pill paid" : "status-pill awaiting_payment"}>{user?.seller_profile.is_approved ? "Seller approved" : "Approval pending"}</span></div>
       <p className="panel-copy">Manage your offers and digital assets. New listings are drafts and are never public until approved and published by marketplace moderation.</p>
       {!user?.seller_profile.is_approved && <div className="notice"><strong>Seller approval required</strong><span>You can prepare your profile and drafts. Uploading digital assets and submitting offers require administrator approval.</span></div>}
