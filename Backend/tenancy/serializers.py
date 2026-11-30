@@ -74,3 +74,15 @@ class WorkspaceSerializer(serializers.ModelSerializer):
             target_id=str(workspace.pk),
         )
         return workspace
+
+
+class MembershipSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Membership
+        fields = ["id", "user", "role", "created_at"]
+        read_only_fields = ["id", "user", "created_at"]
+
+    def validate_role(self, value):
+        if value not in {Membership.Role.ADMIN, Membership.Role.MEMBER}:
+            raise serializers.ValidationError("Only administrator or member roles can be assigned here.")
+        return value
