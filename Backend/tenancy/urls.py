@@ -5,8 +5,8 @@ from .views import (
     OrganizationMembershipDetailView,
     OrganizationMembershipListView,
     WorkspaceListCreateView,
-    WorkspaceDetailView,
 )
+from .workspace_views import WorkspaceDetailView
 
 urlpatterns = [
     path("organizations/", OrganizationListCreateView.as_view(), name="organization-list-create"),
