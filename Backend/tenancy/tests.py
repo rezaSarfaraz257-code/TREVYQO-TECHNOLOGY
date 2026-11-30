@@ -31,6 +31,16 @@ class TenantBoundaryTests(TestCase):
         self.assertIn(response.status_code, {400, 404})
         self.assertFalse(Workspace.objects.filter(slug="intrusion").exists())
 
+    def test_member_role_cannot_create_workspace(self):
+        member = User.objects.create_user(username="member@example.com", email="member@example.com", password="Safe-Unique-Password-93!")
+        Membership.objects.create(organization=self.organization, user=member, role=Membership.Role.MEMBER)
+        self.client.force_authenticate(user=member)
+        response = self.client.post("/api/v1/workspaces/", {
+            "organization": self.organization.id, "name": "Denied", "slug": "denied",
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Workspace.objects.filter(organization=self.organization, slug="denied").exists())
+
     def test_organization_creation_assigns_owner_and_audit_event_atomically(self):
         self.client.force_authenticate(user=self.other)
         response = self.client.post("/api/v1/organizations/", {
