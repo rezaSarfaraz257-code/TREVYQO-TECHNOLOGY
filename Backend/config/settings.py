@@ -47,7 +47,7 @@ if not DEBUG and SECRET_KEY == "django-insecure-local-development-only-change-be
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles",
-    "rest_framework", "rest_framework_simplejwt.token_blacklist", "corsheaders", "api", "commerce",
+    "rest_framework", "rest_framework_simplejwt.token_blacklist", "corsheaders", "api", "commerce", "tenancy",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware", "whitenoise.middleware.WhiteNoiseMiddleware",
