@@ -40,6 +40,7 @@ export default function OrganizationWorkspace() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selectedOrganizationIdRef = useRef<number | null>(null);
   const [workspaceOrganizationId, setWorkspaceOrganizationId] = useState<number | null>(null);
+  const organizationControllerRef = useRef<AbortController | null>(null);
   const workspaceControllerRef = useRef<AbortController | null>(null);
   const membershipControllerRef = useRef<AbortController | null>(null);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
@@ -97,13 +98,18 @@ export default function OrganizationWorkspace() {
   }, []);
 
   const loadOrganizations = useCallback(async () => {
+    organizationControllerRef.current?.abort();
+    const controller = new AbortController();
+    organizationControllerRef.current = controller;
     setOrganizationsLoading(true);
     setError(null);
     try {
-      const result = await getOrganizations();
+      const result = await getOrganizations(controller.signal);
+      if (controller.signal.aborted) return;
       setOrganizations(result.results);
-      const activeId = selectedId !== null && result.results.some((item) => item.id === selectedId)
-        ? selectedId : result.results[0]?.id ?? null;
+      const currentId = selectedOrganizationIdRef.current;
+      const activeId = currentId !== null && result.results.some((item) => item.id === currentId)
+        ? currentId : result.results[0]?.id ?? null;
       selectedOrganizationIdRef.current = activeId;
       setSelectedId(activeId);
       const activeOrganization = result.results.find((item) => item.id === activeId) ?? null;
@@ -124,38 +130,23 @@ export default function OrganizationWorkspace() {
         setMembershipOrganizationId(null);
       }
     } catch (reason) {
-      setError(errorMessage(reason));
+      if (!controller.signal.aborted) setError(errorMessage(reason));
     } finally {
-      setOrganizationsLoading(false);
+      if (organizationControllerRef.current === controller) {
+        organizationControllerRef.current = null;
+        setOrganizationsLoading(false);
+      }
     }
-  }, [loadWorkspaces, refreshMemberships, selectedId]);
+  }, [loadWorkspaces, refreshMemberships]);
 
   useEffect(() => {
-    let active = true;
-    getOrganizations()
-      .then((result) => {
-        if (!active) return;
-        setOrganizations(result.results);
-        const firstOrganization = result.results[0] ?? null;
-        selectedOrganizationIdRef.current = firstOrganization?.id ?? null;
-        setSelectedId(firstOrganization?.id ?? null);
-        if (firstOrganization) {
-          void loadWorkspaces(firstOrganization.id);
-          if (firstOrganization.role === "owner") void refreshMemberships(firstOrganization.id);
-        }
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (active) setOrganizationsLoading(false);
-      });
+    void loadOrganizations();
     return () => {
-      active = false;
+      organizationControllerRef.current?.abort();
       workspaceControllerRef.current?.abort();
       membershipControllerRef.current?.abort();
     };
-  }, [loadWorkspaces, refreshMemberships]);
+  }, [loadOrganizations]);
 
 
 
