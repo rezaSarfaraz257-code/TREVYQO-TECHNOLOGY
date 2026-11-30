@@ -976,25 +976,37 @@ class HesabPayPaymentTests(TestCase):
         with self.assertRaises(ValidationError):
             attempt.save(update_fields=["provider_transaction_id"])
 
-    def test_all_provider_session_metadata_is_write_once(self):
-        attempt = self.create_attempt()
+    def test_provider_session_references_are_write_once_and_expiry_remains_mutable(self):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.PENDING,
+            idempotency_key="write-once-provider-refs",
+            amount_minor_units=self.order.total_minor_units,
+            currency=self.order.currency,
+        )
         attempt.provider_session_id = "session-verified-001"
         attempt.checkout_url = "https://checkout.hesab.com/pay/session-verified-001"
         attempt.expires_at = timezone.now() + timedelta(minutes=15)
         attempt.save(update_fields=["provider_session_id", "checkout_url", "expires_at"])
         attempt.refresh_from_db()
 
-        replacements = (
+        for field, value in (
             ("provider_session_id", "session-attacker-002"),
             ("checkout_url", "https://checkout.hesab.com/pay/attacker"),
-            ("expires_at", timezone.now() + timedelta(hours=2)),
-        )
-        for field, value in replacements:
+        ):
             with self.subTest(field=field):
                 setattr(attempt, field, value)
                 with self.assertRaises(ValidationError):
                     attempt.save(update_fields=[field])
                 attempt.refresh_from_db()
+
+        # Expiry is lifecycle metadata: provider/session expiry handling may
+        # legitimately shorten it or mark the session expired.
+        attempt.expires_at = timezone.now() - timedelta(seconds=1)
+        attempt.save(update_fields=["expires_at"])
+        attempt.refresh_from_db()
+        self.assertLess(attempt.expires_at, timezone.now())
 
     def test_database_rejects_invalid_payment_event_enums(self):
         attempt = self.create_attempt()
