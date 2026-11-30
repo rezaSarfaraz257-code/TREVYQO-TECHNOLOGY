@@ -611,7 +611,6 @@ function SellerStudio({
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshLedger = useCallback(async () => {
-    setLedgerLoading(true);
     try {
       const summary = await getSellerLedgerSummary();
       setLedgerSummary(summary);
@@ -790,7 +789,7 @@ function SellerStudio({
       <div className="seller-offers" aria-busy={ledgerLoading}>
         <div className="section-heading">
           <h3>Financial overview</h3>
-          <button className="secondary-button" type="button" onClick={() => void refreshLedger()} disabled={ledgerLoading}>
+          <button className="secondary-button" type="button" onClick={() => { setLedgerLoading(true); void refreshLedger(); }} disabled={ledgerLoading}>
             {ledgerLoading ? "Refreshing…" : "Refresh ledger"}
           </button>
         </div>
