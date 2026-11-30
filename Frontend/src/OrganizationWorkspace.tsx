@@ -45,9 +45,11 @@ export default function OrganizationWorkspace() {
   useEffect(() => {
     if (selectedId === null) {
       setWorkspaces([]);
+      setWorkspacesLoading(false);
       return;
     }
     const controller = new AbortController();
+    setWorkspaces([]);
     setWorkspacesLoading(true);
     setError(null);
     getWorkspaces(selectedId, controller.signal)
@@ -59,6 +61,21 @@ export default function OrganizationWorkspace() {
         if (!controller.signal.aborted) setWorkspacesLoading(false);
       });
     return () => controller.abort();
+  }, [selectedId]);
+
+  const refreshWorkspaces = useCallback(async () => {
+    if (selectedId === null) return;
+    const controller = new AbortController();
+    setWorkspacesLoading(true);
+    setError(null);
+    try {
+      const result = await getWorkspaces(selectedId, controller.signal);
+      setWorkspaces(result.results);
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(errorMessage(reason));
+    } finally {
+      if (!controller.signal.aborted) setWorkspacesLoading(false);
+    }
   }, [selectedId]);
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
@@ -136,7 +153,15 @@ export default function OrganizationWorkspace() {
         </div>
       </div>
       {selected && <div className="seller-offers">
-        <div className="section-heading"><h3>{selected.name} workspaces</h3><span className="muted">{workspaces.length} loaded</span></div>
+        <div className="section-heading">
+          <h3>{selected.name} workspaces</h3>
+          <div className="form-row">
+            <span className="muted">{workspaces.length} loaded</span>
+            <button className="secondary-button" type="button" onClick={() => void refreshWorkspaces()} disabled={workspacesLoading}>
+              {workspacesLoading ? "Refreshing…" : "Refresh workspaces"}
+            </button>
+          </div>
+        </div>
         <form className="seller-form" onSubmit={(event) => void handleCreateWorkspace(event)}>
           <h3>Create workspace</h3>
           <label>Workspace name<input name="name" required minLength={2} maxLength={120} placeholder="Team, product, or project" /></label>
