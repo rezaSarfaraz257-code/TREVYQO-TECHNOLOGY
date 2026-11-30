@@ -62,7 +62,7 @@ jobs:
           passfile="$RUNNER_TEMP/trevyqo.pgpass"
           identity="$RUNNER_TEMP/trevyqo-age-identity"
           backup_dir="$RUNNER_TEMP/trevyqo-encrypted-backups"
-          printf '127.0.0.1:5432:*:postgres:postgres\n' > "$passfile"
+          printf 'postgres:5432:*:postgres:postgres\n' > "$passfile"
           chmod 600 "$passfile"
           age-keygen -o "$identity"
           chmod 600 "$identity"
