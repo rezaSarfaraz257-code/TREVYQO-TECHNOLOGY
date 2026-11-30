@@ -14,13 +14,16 @@ def organization_entitlements(organization):
 
 def feature_enabled(organization, feature):
     """A feature is enabled only by an explicit boolean true in the active plan."""
-    return organization_entitlements(organization).get("features", {}).get(feature) is True
+    features = organization_entitlements(organization).get("features", {})
+    return isinstance(features, dict) and features.get(feature) is True
 
 
 def within_usage_limit(organization, limit_name, current_usage):
     """Check an externally measured usage count against an explicit numeric limit."""
     entitlements = organization_entitlements(organization)
     limits = entitlements.get("limits", {})
+    if not isinstance(limits, dict):
+        return False
     limit = limits.get(limit_name)
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
         return False
