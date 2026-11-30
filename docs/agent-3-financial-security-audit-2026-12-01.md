@@ -65,3 +65,16 @@
 ## Initial conclusion
 
 The repository already contains substantial, defensive AFN/HesabPay checkout, webhook, ledger, reconciliation, and sandbox refund machinery. The highest-value next work is a narrowly scoped provider-neutral adapter boundary and additional regression coverage, while treating cart/variants/inventory, multi-currency, disputes, tax, and settlement as explicit future domain work. This audit alone is not a production approval or a merge-readiness claim.
+
+
+## Implementation update — payment-attempt integrity hardening
+
+The branch now adds a narrow financial-integrity safeguard without changing frontend, DevOps, provider credentials, payment activation, or existing financial rows:
+
+- `PaymentAttempt.save()` rejects changes to the immutable purchase/payment snapshot: order, provider, idempotency key, amount in minor units, and currency.
+- Provider session ID, provider transaction ID, checkout URL, and expiry are write-once. The first verified/provider-returned value may be stored; later replacement or clearing is rejected.
+- Migration `0013_payment_attempt_snapshot_guard` installs a PostgreSQL trigger enforcing the same invariants below the Django model layer, protecting against direct SQL and bulk ORM updates.
+- Regression tests cover model-level tampering, write-once provider references, PostgreSQL direct-SQL rejection, and the existing ledger mismatch detector using an intentionally corrupted legacy-row fixture.
+- No historical financial data is rewritten. The migration is forward-only in effect and has a reversible trigger removal for controlled rollback.
+
+Validation status: source and migration were reviewed, but the backend test suite and PostgreSQL CI have not yet been observed passing on this branch. Do not treat this change as production-approved until the pull-request checks complete.
