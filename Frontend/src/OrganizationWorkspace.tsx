@@ -104,7 +104,10 @@ export default function OrganizationWorkspace() {
         const firstOrganization = result.results[0] ?? null;
         selectedOrganizationIdRef.current = firstOrganization?.id ?? null;
         setSelectedId(firstOrganization?.id ?? null);
-        if (firstOrganization) void loadWorkspaces(firstOrganization.id);
+        if (firstOrganization) {
+          void loadWorkspaces(firstOrganization.id);
+          if (firstOrganization.role === "owner") void refreshMemberships(firstOrganization.id);
+        }
       })
       .catch((reason: unknown) => {
         if (active) setError(errorMessage(reason));
@@ -145,14 +148,6 @@ export default function OrganizationWorkspace() {
     }
   }, []);
 
-  useEffect(() => {
-    membershipControllerRef.current?.abort();
-    const activeOrganization = organizations.find((item) => item.id === selectedId);
-    if (selectedId !== null && activeOrganization?.role === "owner") {
-      void refreshMemberships(selectedId);
-    }
-  }, [selectedId, organizations, refreshMemberships]);
-
   async function changeMembershipRole(membership: OrganizationMembership, role: "admin" | "member") {
     const organizationId = selected?.id;
     if (!organizationId || selected.role !== "owner" || membershipBusyRef.current) return;
@@ -179,6 +174,7 @@ export default function OrganizationWorkspace() {
       await removeOrganizationMembership(organizationId, membership.id);
       await refreshMemberships(organizationId);
       await loadOrganizations();
+      await refreshMemberships(organizationId);
       setNotice("Membership removed.");
     } catch (reason) { setError(errorMessage(reason)); }
     finally { membershipBusyRef.current = false; setMembershipBusyId(null); }
@@ -241,6 +237,7 @@ export default function OrganizationWorkspace() {
       selectedOrganizationIdRef.current = created.id;
       setSelectedId(created.id);
       void loadWorkspaces(created.id);
+      void refreshMemberships(created.id);
       form.reset();
       setNotice("Organization created. Your account is its owner.");
     } catch (reason) {
@@ -315,6 +312,13 @@ export default function OrganizationWorkspace() {
                   selectedOrganizationIdRef.current = organizationId;
                   setSelectedId(organizationId);
                   void loadWorkspaces(organizationId);
+                  const nextOrganization = organizations.find((item) => item.id === organizationId);
+                  if (nextOrganization?.role === "owner") void refreshMemberships(organizationId);
+                  else {
+                    membershipControllerRef.current?.abort();
+                    setMemberships([]);
+                    setMembershipOrganizationId(null);
+                  }
                 }}>
                   {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name} · {organization.role}</option>)}
                 </select>
