@@ -358,8 +358,8 @@ export default function OrganizationWorkspace() {
           </button>
         </div>
         {membershipsLoading ? <div className="empty-state" role="status">Loading organization members…</div>
-          : memberships.length === 0 ? <div className="empty-state">No membership records returned.</div>
-            : <div className="order-list">{memberships.map(member => <article className="order-card" key={member.id}>
+          : visibleMemberships.length === 0 ? <div className="empty-state">No membership records returned.</div>
+            : <div className="order-list">{visibleMemberships.map(member => <article className="order-card" key={member.id}>
               <div className="order-top">
                 <div><strong>Account #{member.user}</strong><small className="muted">Joined {new Date(member.created_at).toLocaleDateString()}</small></div>
                 <span className="status-pill">{member.role}</span>
@@ -373,7 +373,7 @@ export default function OrganizationWorkspace() {
                   </select>
                 </label>
                 <button className="secondary-button" type="button"
-                  disabled={membershipBusyId === member.id || (member.role === "owner" && memberships.filter(item => item.role === "owner").length <= 1)}
+                  disabled={membershipBusyId === member.id || (member.role === "owner" && visibleMemberships.filter(item => item.role === "owner").length <= 1)}
                   onClick={() => void removeMembership(member)}>
                   {membershipBusyId === member.id ? "Updating…" : "Remove member"}
                 </button>
