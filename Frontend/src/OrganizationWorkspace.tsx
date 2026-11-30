@@ -140,8 +140,12 @@ export default function OrganizationWorkspace() {
   }, [loadWorkspaces, refreshMemberships]);
 
   useEffect(() => {
-    void loadOrganizations();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadOrganizations();
+    });
     return () => {
+      active = false;
       organizationControllerRef.current?.abort();
       workspaceControllerRef.current?.abort();
       membershipControllerRef.current?.abort();
