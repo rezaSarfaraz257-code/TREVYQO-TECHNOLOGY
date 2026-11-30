@@ -71,6 +71,8 @@ export default function App() {
   const [refundLoading, setRefundLoading] = useState<Record<string, boolean>>({});
   const [refundBusyOrderId, setRefundBusyOrderId] = useState<string | null>(null);
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
+  const refundRequestsInFlightRef = useRef(new Set<string>());
+  const refundLoadedRef = useRef(new Set<string>());
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
   const sessionGenerationRef = useRef(0);
@@ -162,6 +164,8 @@ export default function App() {
       setRefundErrorsByOrder({});
       setRefundLoading({});
       setRefundReasons({});
+      refundRequestsInFlightRef.current.clear();
+      refundLoadedRef.current.clear();
     } finally {
       if (generation === sessionGenerationRef.current) setOrdersLoading(false);
     }
@@ -215,32 +219,33 @@ export default function App() {
 
   useEffect(() => {
     if (view !== "orders") return;
-    let active = true;
     const generation = sessionGenerationRef.current;
     orders.filter((order) => order.status === "paid" || order.status === "fulfilled")
       .forEach((order) => {
-        if (Object.prototype.hasOwnProperty.call(refundsByOrder, order.id) || refundLoading[order.id]) return;
+        if (refundLoadedRef.current.has(order.id) || refundRequestsInFlightRef.current.has(order.id)) return;
+        refundRequestsInFlightRef.current.add(order.id);
         setRefundLoading((current) => ({ ...current, [order.id]: true }));
         void getRefundRequest(order.id)
           .then((refund) => {
-            if (active && generation === sessionGenerationRef.current) {
+            if (generation === sessionGenerationRef.current) {
               setRefundsByOrder((current) => ({ ...current, [order.id]: refund }));
             }
           })
           .catch((reason: unknown) => {
-            if (active && generation === sessionGenerationRef.current) {
+            if (generation === sessionGenerationRef.current) {
               setRefundsByOrder((current) => ({ ...current, [order.id]: null }));
               setRefundErrorsByOrder((current) => ({ ...current, [order.id]: messageOf(reason) }));
             }
           })
           .finally(() => {
-            if (active && generation === sessionGenerationRef.current) {
+            refundRequestsInFlightRef.current.delete(order.id);
+            refundLoadedRef.current.add(order.id);
+            if (generation === sessionGenerationRef.current) {
               setRefundLoading((current) => ({ ...current, [order.id]: false }));
             }
           });
       });
-    return () => { active = false; };
-  }, [view, orders, refundsByOrder, refundLoading]);
+  }, [view, orders]);
 
   useEffect(() => {
     let active = true;
