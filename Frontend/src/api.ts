@@ -336,3 +336,46 @@ export function submitListing(listingId: number) {
 export function cancelOrder(orderId: string) {
   return request<Order>(`/orders/${orderId}/cancel/`, { method: "POST", body: JSON.stringify({}) });
 }
+
+
+export interface Organization {
+  id: number;
+  name: string;
+  slug: string;
+  role: "owner" | "admin" | "member";
+  created_at: string;
+}
+
+export interface Workspace {
+  id: number;
+  organization: number;
+  name: string;
+  slug: string;
+  created_at: string;
+}
+
+/** Organization endpoints currently exposed by Backend/tenancy/urls.py. */
+export function getOrganizations(signal?: AbortSignal) {
+  return request<Page<Organization>>("/organizations/", { signal });
+}
+
+export function createOrganization(input: { name: string; slug: string }) {
+  return request<Organization>("/organizations/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function getWorkspaces(organizationId: number, signal?: AbortSignal) {
+  return request<Page<Workspace>>(
+    `/workspaces/?organization=${encodeURIComponent(String(organizationId))}`,
+    { signal },
+  );
+}
+
+export function createWorkspace(input: { organization: number; name: string; slug: string }) {
+  return request<Workspace>("/workspaces/", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
