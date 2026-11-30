@@ -656,7 +656,7 @@ function SellerStudio({
       <p className="panel-copy">Manage your offers and digital assets. New listings are drafts and are never public until approved and published by marketplace moderation.</p>
       {!user?.seller_profile.is_approved && <div className="notice"><strong>Seller approval required</strong><span>You can prepare your profile and drafts. Uploading digital assets and submitting offers require administrator approval.</span></div>}
       <div className="seller-grid">
-        <form className="seller-form" onSubmit={(event) => void saveProfile(event)}>
+        <form className="seller-form" key={`${user?.id ?? "guest"}-${user?.seller_profile.display_name ?? ""}-${user?.seller_profile.bio ?? ""}-${user?.seller_profile.website_url ?? ""}`} onSubmit={(event) => void saveProfile(event)}>
           <h3>Seller profile</h3>
           <label>Display name<input name="display_name" required maxLength={80} defaultValue={user?.seller_profile.display_name ?? ""} /></label>
           <label>Short bio<textarea name="bio" maxLength={500} rows={3} defaultValue={user?.seller_profile.bio ?? ""} /></label>
