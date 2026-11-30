@@ -26,6 +26,8 @@ jobs:
   encrypted-postgres-roundtrip:
     name: Encrypted PostgreSQL backup and isolated restore
     runs-on: ubuntu-latest
+    container:
+      image: postgres:16
     timeout-minutes: 15
     services:
       postgres:
@@ -42,18 +44,18 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      PGHOST: 127.0.0.1
+      PGHOST: postgres
       PGPORT: "5432"
       PGUSER: postgres
       PGDATABASE: trevyqo_source
-      RESTORE_ALLOWED_HOST: 127.0.0.1
+      RESTORE_ALLOWED_HOST: postgres
       RESTORE_ENVIRONMENT: non-production
     steps:
       - uses: actions/checkout@v4
       - name: Install PostgreSQL client and age
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes age postgresql-client-16
+          apt-get update
+          apt-get install --yes age
       - name: Prepare ephemeral test credentials and isolated backup directory
         run: |
           set -Eeuo pipefail
