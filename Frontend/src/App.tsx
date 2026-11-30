@@ -67,6 +67,7 @@ export default function App() {
   const [paymentAttemptsLoading, setPaymentAttemptsLoading] = useState<Record<string, boolean>>({});
   const [expandedPaymentOrderId, setExpandedPaymentOrderId] = useState<string | null>(null);
   const [refundsByOrder, setRefundsByOrder] = useState<Record<string, RefundRequest | null>>({});
+  const [refundErrorsByOrder, setRefundErrorsByOrder] = useState<Record<string, string>>({});
   const [refundLoading, setRefundLoading] = useState<Record<string, boolean>>({});
   const [refundBusyOrderId, setRefundBusyOrderId] = useState<string | null>(null);
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
@@ -158,6 +159,7 @@ export default function App() {
       setPaymentAttemptsByOrder({});
       setExpandedPaymentOrderId(null);
       setRefundsByOrder({});
+      setRefundErrorsByOrder({});
       setRefundLoading({});
       setRefundReasons({});
     } finally {
@@ -226,7 +228,10 @@ export default function App() {
             }
           })
           .catch((reason: unknown) => {
-            if (active && generation === sessionGenerationRef.current) setNotice({ kind: "error", message: messageOf(reason) });
+            if (active && generation === sessionGenerationRef.current) {
+              setRefundsByOrder((current) => ({ ...current, [order.id]: null }));
+              setRefundErrorsByOrder((current) => ({ ...current, [order.id]: messageOf(reason) }));
+            }
           })
           .finally(() => {
             if (active && generation === sessionGenerationRef.current) {
@@ -498,6 +503,7 @@ export default function App() {
             {order.status === "awaiting_payment" && <button className="text-button" onClick={() => setNotice({ kind: "info", message: "If a payment attempt is pending or unresolved, do not start another payment. Contact support for reconciliation." })}>Payment help</button>}
             {(order.status === "paid" || order.status === "fulfilled") && <div className="refund-panel">
               {refundLoading[order.id] ? <span className="muted" role="status">Checking refund status…</span>
+                : refundErrorsByOrder[order.id] ? <div className="notice" role="alert"><strong>Refund status unavailable</strong><span>{refundErrorsByOrder[order.id]} Refresh orders to retry.</span></div>
                 : refundsByOrder[order.id] ? <div className="payment-state">
                   <strong>Refund request: {refundsByOrder[order.id]?.status.replaceAll("_", " ")}</strong>
                   <span>{refundsByOrder[order.id]?.review_note || "Your request is recorded and awaiting review. A request does not mean a refund has been executed."}</span>
