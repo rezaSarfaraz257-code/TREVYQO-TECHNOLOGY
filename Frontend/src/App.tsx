@@ -404,6 +404,15 @@ export default function App() {
     setSellerListings([]);
     setPaymentAttemptsByOrder({});
     setExpandedPaymentOrderId(null);
+    setRefundsByOrder({});
+    setRefundErrorsByOrder({});
+    setRefundLoading({});
+    setRefundReasons({});
+    refundRequestsInFlightRef.current.clear();
+    refundSubmissionsInFlightRef.current.clear();
+    refundLoadedRef.current.clear();
+    refundIdempotencyRef.current = {};
+    setRefundBusyOrderId(null);
     setNotice({ kind: "success", message: "You have been signed out." });
     setView("marketplace");
   }
