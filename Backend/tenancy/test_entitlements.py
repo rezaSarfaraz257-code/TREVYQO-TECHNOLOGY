@@ -1,5 +1,8 @@
 from django.contrib.auth import get_user_model
+from datetime import timedelta
+
 from django.test import TestCase
+from django.utils import timezone
 
 from .entitlements import feature_enabled, organization_entitlements, within_usage_limit
 from .models import Membership, Organization, Plan, Subscription
@@ -21,6 +24,15 @@ class EntitlementTests(TestCase):
         self.assertEqual(organization_entitlements(self.organization), {})
         Subscription.objects.create(organization=self.organization, plan=self.plan, status=Subscription.Status.PAST_DUE)
         self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+
+    def test_expired_subscription_period_fails_closed(self):
+        Subscription.objects.create(
+            organization=self.organization, plan=self.plan,
+            status=Subscription.Status.ACTIVE,
+            current_period_end=timezone.now() - timedelta(seconds=1),
+        )
+        self.assertFalse(feature_enabled(self.organization, "custom_domain"))
+        self.assertFalse(within_usage_limit(self.organization, "seats", 0))
 
     def test_active_plan_feature_and_usage_entitlements(self):
         Subscription.objects.create(organization=self.organization, plan=self.plan, status=Subscription.Status.ACTIVE)
