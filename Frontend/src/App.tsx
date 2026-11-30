@@ -213,6 +213,17 @@ export default function App() {
 
   const visibleCount = useMemo(() => listings.length, [listings.length]);
 
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      setSearchTerm((current) => {
+        const next = searchInput.trim();
+        if (current !== next) setLoading(true);
+        return next;
+      });
+    }, 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [searchInput]);
+
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLoading(true);
