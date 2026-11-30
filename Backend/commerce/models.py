@@ -219,6 +219,56 @@ class PaymentAttempt(models.Model):
             ),
         ]
 
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            existing = type(self).objects.filter(pk=self.pk).values(
+                "order_id",
+                "provider",
+                "idempotency_key",
+                "amount_minor_units",
+                "currency",
+                "provider_session_id",
+                "checkout_url",
+                "expires_at",
+                "provider_transaction_id",
+            ).first()
+            if existing:
+                update_fields = kwargs.get("update_fields")
+                selected_fields = None if update_fields is None else set(update_fields)
+                immutable_fields = (
+                    "order_id",
+                    "provider",
+                    "idempotency_key",
+                    "amount_minor_units",
+                    "currency",
+                )
+                for field_name in immutable_fields:
+                    if selected_fields is not None and field_name not in selected_fields:
+                        continue
+                    if existing[field_name] != getattr(self, field_name):
+                        raise ValidationError(
+                            "Payment attempt financial snapshot fields are immutable."
+                        )
+
+                # Provider references are write-once: a webhook may populate a
+                # previously empty value, but no later request may replace or clear it.
+                write_once_fields = (
+                    "provider_session_id",
+                    "checkout_url",
+                    "expires_at",
+                    "provider_transaction_id",
+                )
+                for field_name in write_once_fields:
+                    if selected_fields is not None and field_name not in selected_fields:
+                        continue
+                    old_value = existing[field_name]
+                    new_value = getattr(self, field_name)
+                    if old_value not in (None, "") and old_value != new_value:
+                        raise ValidationError(
+                            "Payment provider references are write-once and cannot be changed."
+                        )
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Payment {self.id} ({self.status})"
 
