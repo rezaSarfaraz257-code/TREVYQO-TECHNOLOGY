@@ -947,6 +947,35 @@ class HesabPayPaymentTests(TestCase):
         self.assertEqual(attempt.provider_transaction_id, "verified-provider-txn-001")
 
 
+    def test_financial_snapshot_fields_cannot_be_changed_after_creation(self):
+        attempt = self.create_attempt()
+        for field, value in (
+            ("amount_minor_units", 2600),
+            ("currency", "USD"),
+            ("provider", "another-provider"),
+            ("idempotency_key", "changed-payment-key"),
+        ):
+            with self.subTest(field=field):
+                setattr(attempt, field, value)
+                with self.assertRaises(ValidationError):
+                    attempt.save(update_fields=[field])
+                attempt.refresh_from_db()
+
+    def test_provider_references_can_be_set_once_but_not_replaced_or_cleared(self):
+        attempt = self.create_attempt()
+        attempt.provider_transaction_id = "verified-provider-txn-001"
+        attempt.save(update_fields=["provider_transaction_id"])
+        attempt.refresh_from_db()
+
+        attempt.provider_transaction_id = "different-provider-txn-002"
+        with self.assertRaises(ValidationError):
+            attempt.save(update_fields=["provider_transaction_id"])
+        attempt.refresh_from_db()
+
+        attempt.provider_transaction_id = ""
+        with self.assertRaises(ValidationError):
+            attempt.save(update_fields=["provider_transaction_id"])
+
     def test_database_rejects_invalid_payment_event_enums(self):
         attempt = self.create_attempt()
         base = {
