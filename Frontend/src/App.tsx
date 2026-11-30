@@ -56,8 +56,10 @@ export default function App() {
     : null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
+  const [sellerListingsLoading, setSellerListingsLoading] = useState(false);
   const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
   const [paymentAttempt, setPaymentAttempt] = useState<PaymentAttempt | null>(null);
   const [paymentAttemptsByOrder, setPaymentAttemptsByOrder] = useState<Record<string, PaymentAttempt[]>>({});
@@ -143,11 +145,16 @@ export default function App() {
 
   const refreshOrders = useCallback(async () => {
     const generation = sessionGenerationRef.current;
-    const result = await getOrders();
-    if (generation !== sessionGenerationRef.current) return;
-    setOrders(result.results);
-    setPaymentAttemptsByOrder({});
-    setExpandedPaymentOrderId(null);
+    setOrdersLoading(true);
+    try {
+      const result = await getOrders();
+      if (generation !== sessionGenerationRef.current) return;
+      setOrders(result.results);
+      setPaymentAttemptsByOrder({});
+      setExpandedPaymentOrderId(null);
+    } finally {
+      if (generation === sessionGenerationRef.current) setOrdersLoading(false);
+    }
   }, []);
 
   async function togglePaymentAttempts(orderId: string) {
@@ -180,18 +187,22 @@ export default function App() {
     const generation = sessionGenerationRef.current;
     const isCurrentSession = () => active && generation === sessionGenerationRef.current;
     if (view === "orders" || view === "library") {
+      setOrdersLoading(true);
       getOrders()
         .then((result) => { if (isCurrentSession()) setOrders(result.results); })
         .catch((reason: unknown) => {
           if (isCurrentSession()) setNotice({ kind: "error", message: messageOf(reason) });
-        });
+        })
+        .finally(() => { if (isCurrentSession()) setOrdersLoading(false); });
     }
     if (view === "seller") {
+      setSellerListingsLoading(true);
       getSellerListings()
         .then((result) => { if (isCurrentSession()) setSellerListings(result.results); })
         .catch((reason: unknown) => {
           if (isCurrentSession()) setNotice({ kind: "error", message: messageOf(reason) });
-        });
+        })
+        .finally(() => { if (isCurrentSession()) setSellerListingsLoading(false); });
     }
     return () => { active = false; };
   }, [view]);
@@ -291,10 +302,9 @@ export default function App() {
     }
   }
 
-  async function openLibrary() {
+  function openLibrary() {
     setAssetsByOrder({});
     setView("library");
-    try { await refreshOrders(); } catch (reason) { setNotice({ kind: "error", message: messageOf(reason) }); }
   }
 
   function signOut() {
@@ -425,7 +435,7 @@ export default function App() {
           <p className="panel-copy">An order is marked paid only after the provider's verified webhook is processed. A checkout redirect alone is not proof of payment.</p>
           {providerReturnStatus && <div className="payment-state"><strong>Payment provider returned: {providerReturnStatus.replaceAll("_", " ")}</strong><span>This is an untrusted browser navigation result, not a payment confirmation. The order below shows the verified server-side state.</span></div>}
           {paymentAttempt && <div className="payment-state"><strong>Latest payment attempt: {paymentAttempt.status.replaceAll("_", " ")}</strong><span>{paymentAttempt.failure_code ? `Reference: ${paymentAttempt.failure_code}` : "Check this page again after the provider confirms your payment."}</span></div>}
-          {orders.length === 0 ? <div className="empty-state">No orders found for this account.</div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}>
+          {ordersLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your orders…</div> : orders.length === 0 ? <div className="empty-state">No orders found for this account.</div> : <div className="order-list">{orders.map((order) => <article className="order-card" key={order.id}>
             <div className="order-top"><div><span className="eyebrow">ORDER {order.id.slice(0, 8).toUpperCase()}</span><h3>{order.item_title}</h3><span className="muted">Seller: {order.seller_name}</span></div><span className={`status-pill ${order.status}`}>{order.status.replaceAll("_", " ")}</span></div>
             <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div>
             {order.status === "awaiting_payment" && <button className="text-button" onClick={() => setNotice({ kind: "info", message: "If a payment attempt is pending or unresolved, do not start another payment. Contact support for reconciliation." })}>Payment help</button>}
@@ -450,7 +460,7 @@ export default function App() {
         <section className="workspace-page">
           <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
           <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
-          {orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
+          {ordersLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your library…</div> : orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
             <div><span className="eyebrow">PURCHASED PRODUCT</span><h3>{order.item_title}</h3><span className="muted">Order {order.id.slice(0, 8)} · {formatPrice(order.total_minor_units, order.currency)}</span></div>
             <div className="asset-list">{(assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No scanned files are available yet. Refresh after seller upload and malware scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
           </article>)}</div>}
@@ -462,11 +472,17 @@ export default function App() {
           user={user}
           categories={categories}
           listings={sellerListings}
+          listingsLoading={sellerListingsLoading}
           assets={sellerAssets}
           setAssets={setSellerAssets}
           onRefresh={async () => {
-            const [profile, result] = await Promise.all([getMe(), getSellerListings()]);
-            setUser(profile); setSellerListings(result.results);
+            setSellerListingsLoading(true);
+            try {
+              const [profile, result] = await Promise.all([getMe(), getSellerListings()]);
+              setUser(profile); setSellerListings(result.results);
+            } finally {
+              setSellerListingsLoading(false);
+            }
           }}
           onNotice={setNotice}
         />
@@ -479,11 +495,12 @@ export default function App() {
 }
 
 function SellerStudio({
-  user, categories, listings, assets, setAssets, onRefresh, onNotice,
+  user, categories, listings, listingsLoading, assets, setAssets, onRefresh, onNotice,
 }: {
   user: UserProfile | null;
   categories: Category[];
   listings: Listing[];
+  listingsLoading: boolean;
   assets: Record<number, DigitalAsset[]>;
   setAssets: Dispatch<SetStateAction<Record<number, DigitalAsset[]>>>;
   onRefresh: () => Promise<void>;
@@ -509,11 +526,13 @@ function SellerStudio({
 
   useEffect(() => {
     let active = true;
+    setOrdersBusy(true);
     getSellerOrders()
       .then((result) => { if (active) setSellerOrders(result.results); })
       .catch((reason: unknown) => {
         if (active) onNotice({ kind: "error", message: messageOf(reason) });
-      });
+      })
+      .finally(() => { if (active) setOrdersBusy(false); });
     return () => { active = false; };
   }, [onNotice]);
 
@@ -659,12 +678,12 @@ function SellerStudio({
       </div>
       <div className="seller-offers">
         <div className="section-heading"><h3>Orders received</h3><button className="secondary-button" onClick={() => void refreshSellerOrders()} disabled={ordersBusy}>{ordersBusy ? "Refreshing…" : "Refresh orders"}</button></div>
-        {sellerOrders.length === 0 ? <div className="empty-state">No customer orders received yet.</div> : sellerOrders.map((order) => <article className="seller-offer" key={order.id}>
+        {ordersBusy ? <div className="empty-state" role="status" aria-live="polite">Loading customer orders…</div> : sellerOrders.length === 0 ? <div className="empty-state">No customer orders received yet.</div> : sellerOrders.map((order) => <article className="seller-offer" key={order.id}>
           <div className="seller-offer-head"><div><strong>{order.item_title}</strong><span className="muted">Order {order.id.slice(0, 8)} · {new Date(order.created_at).toLocaleString()}</span></div><span className="status-pill">{order.status.replaceAll("_", " ")}</span></div>
           <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{order.item_kind.replaceAll("_", " ")}</span></div>
         </article>)}
       </div>
-      <div className="seller-offers"><h3>Your offers</h3>{listings.length === 0 ? <div className="empty-state">No seller offers found.</div> : listings.map((listing) => <article className="seller-offer" key={listing.id}>
+      <div className="seller-offers"><h3>Your offers</h3>{listingsLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your offers…</div> : listings.length === 0 ? <div className="empty-state">No seller offers found.</div> : listings.map((listing) => <article className="seller-offer" key={listing.id}>
         <div className="seller-offer-head"><div><strong>{listing.title}</strong><span className="muted">{formatPrice(listing.price_minor_units, listing.currency)} · {listing.kind.replaceAll("_", " ")}</span></div><span className="status-pill">{listing.status.replaceAll("_", " ")}</span></div>
         {listing.kind === "digital_product" && (listing.status === "draft" || listing.status === "rejected") && <div className="asset-upload"><label>Upload product file<input type="file" disabled={busy || !user?.seller_profile.is_approved} onChange={(event) => void uploadFile(listing.id, event.currentTarget.files?.[0])} /></label><span className="muted">Private storage · up to 50 MiB · malware scan required</span></div>}
         {listing.kind === "digital_product" && <div className="asset-management">
