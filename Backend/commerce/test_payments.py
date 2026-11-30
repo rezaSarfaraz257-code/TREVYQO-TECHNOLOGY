@@ -915,6 +915,38 @@ class HesabPayPaymentTests(TestCase):
         event.refresh_from_db()
         self.assertEqual(event.event_type, "payment_success")
 
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_payment_attempt_snapshot_mutation(self):
+        attempt = self.create_attempt()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentattempt SET amount_minor_units = %s WHERE id = %s",
+                        [2600, str(attempt.pk)],
+                    )
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.amount_minor_units, 2500)
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_allows_first_provider_reference_then_rejects_replacement(self):
+        attempt = self.create_attempt()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_paymentattempt SET provider_transaction_id = %s WHERE id = %s",
+                ["verified-provider-txn-001", str(attempt.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentattempt SET provider_transaction_id = %s WHERE id = %s",
+                        ["attacker-replacement-txn", str(attempt.pk)],
+                    )
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.provider_transaction_id, "verified-provider-txn-001")
+
+
     def test_database_rejects_invalid_payment_event_enums(self):
         attempt = self.create_attempt()
         base = {
