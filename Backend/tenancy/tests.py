@@ -38,8 +38,22 @@ class TenantBoundaryTests(TestCase):
         response = self.client.post("/api/v1/workspaces/", {
             "organization": self.organization.id, "name": "Denied", "slug": "denied",
         }, format="json")
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(Workspace.objects.filter(organization=self.organization, slug="denied").exists())
+
+    def test_admin_can_create_workspace_and_audit_event_is_written(self):
+        admin = User.objects.create_user(username="admin@example.com", email="admin@example.com", password="Safe-Unique-Password-94!")
+        Membership.objects.create(organization=self.organization, user=admin, role=Membership.Role.ADMIN)
+        self.client.force_authenticate(user=admin)
+        response = self.client.post("/api/v1/workspaces/", {
+            "organization": self.organization.id, "name": "Admin Space", "slug": "admin-space",
+        }, format="json")
+        self.assertEqual(response.status_code, 201)
+        workspace = Workspace.objects.get(organization=self.organization, slug="admin-space")
+        self.assertTrue(AuditEvent.objects.filter(
+            organization=self.organization, actor=admin, action="workspace.created",
+            target_id=str(workspace.pk),
+        ).exists())
 
     def test_organization_creation_assigns_owner_and_audit_event_atomically(self):
         self.client.force_authenticate(user=self.other)
