@@ -18,6 +18,7 @@ export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
   const [workspacesLoading, setWorkspacesLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -61,22 +62,7 @@ export default function OrganizationWorkspace() {
         if (!controller.signal.aborted) setWorkspacesLoading(false);
       });
     return () => controller.abort();
-  }, [selectedId]);
-
-  const refreshWorkspaces = useCallback(async () => {
-    if (selectedId === null) return;
-    const controller = new AbortController();
-    setWorkspacesLoading(true);
-    setError(null);
-    try {
-      const result = await getWorkspaces(selectedId, controller.signal);
-      setWorkspaces(result.results);
-    } catch (reason) {
-      if (!controller.signal.aborted) setError(errorMessage(reason));
-    } finally {
-      if (!controller.signal.aborted) setWorkspacesLoading(false);
-    }
-  }, [selectedId]);
+  }, [selectedId, workspaceRefreshKey]);
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -157,7 +143,7 @@ export default function OrganizationWorkspace() {
           <h3>{selected.name} workspaces</h3>
           <div className="form-row">
             <span className="muted">{workspaces.length} loaded</span>
-            <button className="secondary-button" type="button" onClick={() => void refreshWorkspaces()} disabled={workspacesLoading}>
+            <button className="secondary-button" type="button" onClick={() => setWorkspaceRefreshKey((current) => current + 1)} disabled={workspacesLoading}>
               {workspacesLoading ? "Refreshing…" : "Refresh workspaces"}
             </button>
           </div>
