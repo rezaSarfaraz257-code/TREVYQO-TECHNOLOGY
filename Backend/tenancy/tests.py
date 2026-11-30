@@ -175,3 +175,24 @@ class MembershipLifecycleTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.member_membership.refresh_from_db()
         self.assertEqual(self.member_membership.role, Membership.Role.MEMBER)
+
+
+    def test_membership_patch_rejects_uneditable_fields(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"{self.url}{self.member_membership.pk}/",
+            {"user": self.outsider.pk},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.member_membership.refresh_from_db()
+        self.assertEqual(self.member_membership.user_id, self.member_user.pk)
+
+    def test_membership_mutation_for_unknown_organization_returns_not_found(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"/api/v1/organizations/999999/memberships/{self.member_membership.pk}/",
+            {"role": Membership.Role.ADMIN},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
