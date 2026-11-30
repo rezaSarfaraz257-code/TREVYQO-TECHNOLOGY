@@ -961,6 +961,17 @@ class HesabPayPaymentTests(TestCase):
                     attempt.save(update_fields=[field])
                 attempt.refresh_from_db()
 
+    def test_payment_attempt_order_snapshot_cannot_be_changed_via_foreign_key_update_field(self):
+        attempt = self.create_attempt()
+        replacement_order = self.create_order(currency="USD")
+
+        attempt.order = replacement_order
+        with self.assertRaises(ValidationError):
+            attempt.save(update_fields=["order"])
+
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.order_id, self.order.id)
+
     def test_provider_references_can_be_set_once_but_not_replaced_or_cleared(self):
         attempt = self.create_attempt()
         attempt.provider_transaction_id = "verified-provider-txn-001"
