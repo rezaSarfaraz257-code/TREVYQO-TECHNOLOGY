@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   clearSession, createListing, createOrder, downloadAsset, formatPrice,
   getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getPaymentAttempts, getSellerOrders,
@@ -47,6 +47,7 @@ export default function App() {
   const [ordering, setOrdering] = useState<ListingOrdering>("-created_at");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +103,7 @@ export default function App() {
       const result = await getListings(searchTerm, selectedCategory, nextPage, controller.signal, ordering);
       if (controller.signal.aborted) return;
       setListings((current) => append ? [...current, ...result.results] : result.results);
+      setTotalCount(result.count);
       setHasMore(Boolean(result.next));
       setPage(nextPage);
     } catch (reason) {
@@ -121,6 +123,7 @@ export default function App() {
       .then((result) => {
         if (!active) return;
         setListings(result.results);
+        setTotalCount(result.count);
         setHasMore(Boolean(result.next));
         setPage(1);
         setError(null);
@@ -210,8 +213,6 @@ export default function App() {
     });
     return () => { active = false; };
   }, [view, orders, assetsByOrder]);
-
-  const visibleCount = useMemo(() => listings.length, [listings.length]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -312,7 +313,7 @@ export default function App() {
   }
 
   return (
-    <main className="shell" id="main-content">
+    <div className="shell">
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
@@ -327,7 +328,9 @@ export default function App() {
         </div>
       </nav>
 
-      {notice && <div className={`global-notice ${notice.kind}`} role="status"><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="Dismiss message">×</button></div>}
+      {notice && <div className={`global-notice ${notice.kind}`} role={notice.kind === "error" ? "alert" : "status"} aria-live={notice.kind === "error" ? "assertive" : "polite"}><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="Dismiss message">×</button></div>}
+
+      <main id="main-content" tabIndex={-1}>
 
       {view === "marketplace" && !selectedListing && (
         <>
@@ -343,7 +346,7 @@ export default function App() {
             <div className="status-line"><span className="status-dot" /> Live marketplace catalog</div>
           </section>
           <section className="catalog" aria-labelledby="catalog-title">
-            <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count">{visibleCount} shown</span></div>
+            <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count" aria-live="polite">{totalCount.toLocaleString()} {totalCount === 1 ? "result" : "results"}</span></div>
             <div className="catalog-controls">
               <div className="category-list" aria-label="Filter by category">
               <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
@@ -469,8 +472,9 @@ export default function App() {
         />
       )}
 
+      </main>
       <footer><span>© {new Date().getFullYear()} TREVYQO TECHNOLOGY</span><span>Built around real utility.</span></footer>
-    </main>
+    </div>
   );
 }
 
