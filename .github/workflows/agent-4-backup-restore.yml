@@ -53,7 +53,7 @@ jobs:
       - name: Install PostgreSQL client and age
         run: |
           sudo apt-get update
-          sudo apt-get install --yes age postgresql-client
+          sudo apt-get install --yes age postgresql-client-16
       - name: Prepare ephemeral test credentials and isolated backup directory
         run: |
           set -Eeuo pipefail
