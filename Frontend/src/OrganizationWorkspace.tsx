@@ -31,6 +31,7 @@ export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);
+  const [membershipOrganizationId, setMembershipOrganizationId] = useState<number | null>(null);
   const [membershipsLoading, setMembershipsLoading] = useState(false);
   const [membershipBusyId, setMembershipBusyId] = useState<number | null>(null);
   const [workspaceBusyId, setWorkspaceBusyId] = useState<number | null>(null);
@@ -130,6 +131,7 @@ export default function OrganizationWorkspace() {
       const result = await getOrganizationMemberships(organizationId, controller.signal);
       if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
         setMemberships(result.results);
+        setMembershipOrganizationId(organizationId);
       }
     } catch (reason) {
       if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
@@ -145,10 +147,11 @@ export default function OrganizationWorkspace() {
 
   useEffect(() => {
     membershipControllerRef.current?.abort();
-    setMemberships([]);
-    setMembershipsLoading(false);
-    if (selected?.role === "owner") void refreshMemberships(selected.id);
-  }, [selectedId, selected?.role, refreshMemberships]);
+    const activeOrganization = organizations.find((item) => item.id === selectedId);
+    if (selectedId !== null && activeOrganization?.role === "owner") {
+      void refreshMemberships(selectedId);
+    }
+  }, [selectedId, organizations, refreshMemberships]);
 
   async function changeMembershipRole(membership: OrganizationMembership, role: "admin" | "member") {
     const organizationId = selected?.id;
@@ -166,7 +169,7 @@ export default function OrganizationWorkspace() {
   async function removeMembership(membership: OrganizationMembership) {
     const organizationId = selected?.id;
     if (!organizationId || selected.role !== "owner" || membershipBusyRef.current) return;
-    if (membership.role === "owner" && memberships.filter(item => item.role === "owner").length <= 1) {
+    if (membership.role === "owner" && visibleMemberships.filter(item => item.role === "owner").length <= 1) {
       setError("The organization must retain at least one owner."); return;
     }
     if (!window.confirm("Remove this member from the organization?")) return;
@@ -215,6 +218,7 @@ export default function OrganizationWorkspace() {
   }
 
   const visibleWorkspaces = workspaceOrganizationId === selectedId ? workspaces : [];
+  const visibleMemberships = membershipOrganizationId === selectedId ? memberships : [];
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
