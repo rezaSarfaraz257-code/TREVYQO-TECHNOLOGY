@@ -235,7 +235,6 @@ export default function OrganizationWorkspace() {
             : <div className="order-list">{visibleWorkspaces.map((workspace) => <article className="order-card" key={workspace.id}>
               <div className="order-top"><div><h3>{workspace.name}</h3><span className="muted">{workspace.slug}</span></div><span className="status-pill">Workspace</span></div>
               <small className="muted">Created {new Date(workspace.created_at).toLocaleDateString()}</small>
-}
             </article>)}</div>}
       </div>}
       {selected && <div className="notice">
