@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
-  clearSession, createListing, createOrder, downloadAsset, formatPrice,
-  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getPaymentAttempts, getSellerOrders,
+  clearSession, createListing, createOrder, createRefundRequest, downloadAsset, formatPrice,
+  getCategories, getListingAssets, getListings, getMe, getOrderAssets, getOrders, getPaymentAttempts, getRefundRequest, getSellerLedgerSummary, getSellerOrders,
   getSellerListings, hasSession, login, register, startPayment, submitListing,
   removeListingAsset, updateListing, updateSellerProfile, uploadListingAsset,
 } from "./api";
-import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, UserProfile } from "./api";
+import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, RefundRequest, SellerLedgerSummary, UserProfile } from "./api";
 import OrganizationWorkspace from "./OrganizationWorkspace";
 
 type View = "marketplace" | "orders" | "library" | "seller" | "organizations" | "auth";
@@ -66,6 +66,10 @@ export default function App() {
   const [paymentAttemptsByOrder, setPaymentAttemptsByOrder] = useState<Record<string, PaymentAttempt[]>>({});
   const [paymentAttemptsLoading, setPaymentAttemptsLoading] = useState<Record<string, boolean>>({});
   const [expandedPaymentOrderId, setExpandedPaymentOrderId] = useState<string | null>(null);
+  const [refundsByOrder, setRefundsByOrder] = useState<Record<string, RefundRequest | null>>({});
+  const [refundLoading, setRefundLoading] = useState<Record<string, boolean>>({});
+  const [refundBusyOrderId, setRefundBusyOrderId] = useState<string | null>(null);
+  const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
   const sessionGenerationRef = useRef(0);
@@ -158,6 +162,27 @@ export default function App() {
     }
   }, []);
 
+  async function submitRefundRequest(event: FormEvent<HTMLFormElement>, orderId: string) {
+    event.preventDefault();
+    const reason = (refundReasons[orderId] ?? "").trim();
+    if (!reason || reason.length > 500) {
+      setNotice({ kind: "error", message: "Enter a refund reason between 1 and 500 characters." });
+      return;
+    }
+    const generation = sessionGenerationRef.current;
+    setRefundBusyOrderId(orderId);
+    try {
+      const refund = await createRefundRequest(orderId, reason, makeIdempotencyKey());
+      if (generation !== sessionGenerationRef.current) return;
+      setRefundsByOrder((current) => ({ ...current, [orderId]: refund }));
+      setNotice({ kind: "success", message: "Refund request submitted. This is a request for review, not confirmation that money has been returned." });
+    } catch (reasonError) {
+      if (generation === sessionGenerationRef.current) setNotice({ kind: "error", message: messageOf(reasonError) });
+    } finally {
+      if (generation === sessionGenerationRef.current) setRefundBusyOrderId(null);
+    }
+  }
+
   async function togglePaymentAttempts(orderId: string) {
     if (expandedPaymentOrderId === orderId) {
       setExpandedPaymentOrderId(null);
@@ -182,6 +207,32 @@ export default function App() {
       }
     }
   }
+
+  useEffect(() => {
+    if (view !== "orders") return;
+    let active = true;
+    const generation = sessionGenerationRef.current;
+    orders.filter((order) => order.status === "paid" || order.status === "fulfilled")
+      .forEach((order) => {
+        if (Object.prototype.hasOwnProperty.call(refundsByOrder, order.id) || refundLoading[order.id]) return;
+        setRefundLoading((current) => ({ ...current, [order.id]: true }));
+        void getRefundRequest(order.id)
+          .then((refund) => {
+            if (active && generation === sessionGenerationRef.current) {
+              setRefundsByOrder((current) => ({ ...current, [order.id]: refund }));
+            }
+          })
+          .catch((reason: unknown) => {
+            if (active && generation === sessionGenerationRef.current) setNotice({ kind: "error", message: messageOf(reason) });
+          })
+          .finally(() => {
+            if (active && generation === sessionGenerationRef.current) {
+              setRefundLoading((current) => ({ ...current, [order.id]: false }));
+            }
+          });
+      });
+    return () => { active = false; };
+  }, [view, orders, refundsByOrder, refundLoading]);
 
   useEffect(() => {
     let active = true;
@@ -442,6 +493,25 @@ export default function App() {
             <div className="order-top"><div><span className="eyebrow">ORDER {order.id.slice(0, 8).toUpperCase()}</span><h3>{order.item_title}</h3><span className="muted">Seller: {order.seller_name}</span></div><span className={`status-pill ${order.status}`}>{order.status.replaceAll("_", " ")}</span></div>
             <div className="order-bottom"><strong>{formatPrice(order.total_minor_units, order.currency)}</strong><span>{new Date(order.created_at).toLocaleString()}</span></div>
             {order.status === "awaiting_payment" && <button className="text-button" onClick={() => setNotice({ kind: "info", message: "If a payment attempt is pending or unresolved, do not start another payment. Contact support for reconciliation." })}>Payment help</button>}
+            {(order.status === "paid" || order.status === "fulfilled") && <div className="refund-panel">
+              {refundLoading[order.id] ? <span className="muted" role="status">Checking refund status…</span>
+                : refundsByOrder[order.id] ? <div className="payment-state">
+                  <strong>Refund request: {refundsByOrder[order.id]?.status.replaceAll("_", " ")}</strong>
+                  <span>{refundsByOrder[order.id]?.review_note || "Your request is recorded and awaiting review. A request does not mean a refund has been executed."}</span>
+                  {refundsByOrder[order.id]?.provider_refund_executed && <span>Provider refund execution confirmed.</span>}
+                </div>
+                : <form className="seller-form" onSubmit={(event) => void submitRefundRequest(event, order.id)}>
+                  <h3>Request a refund</h3>
+                  <label htmlFor={"refund-reason-" + order.id}>Reason for refund</label>
+                  <textarea id={"refund-reason-" + order.id} value={refundReasons[order.id] ?? ""} maxLength={500} rows={3} required
+                    onChange={(event) => setRefundReasons((current) => ({ ...current, [order.id]: event.target.value }))} />
+                  <button className="secondary-button" type="submit" disabled={refundBusyOrderId === order.id || !(refundReasons[order.id] ?? "").trim()}>
+                    {refundBusyOrderId === order.id ? "Submitting…" : "Submit refund request"}
+                  </button>
+                  <small>Requests are subject to server-side payment and ledger validation and staff review. No payment is reversed by this action.</small>
+                </form>}
+            </div>}
+
             <button className="text-button" type="button" aria-expanded={expandedPaymentOrderId === order.id} onClick={() => void togglePaymentAttempts(order.id)}>
               {expandedPaymentOrderId === order.id ? "Hide payment attempts" : "View payment attempts"}
             </button>
