@@ -6,8 +6,9 @@ import {
   removeListingAsset, updateListing, updateSellerProfile, uploadListingAsset,
 } from "./api";
 import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, UserProfile } from "./api";
+import OrganizationWorkspace from "./OrganizationWorkspace";
 
-type View = "marketplace" | "orders" | "library" | "seller" | "auth";
+type View = "marketplace" | "orders" | "library" | "seller" | "organizations" | "auth";
 type Notice = { kind: "success" | "error" | "info"; message: string };
 
 function messageOf(error: unknown) {
@@ -335,6 +336,7 @@ export default function App() {
           {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} aria-current={view === "orders" ? "page" : undefined} onClick={() => { setOrdersLoading(true); setView("orders"); }}>Orders</button>}
           {user && <button className={view === "library" ? "nav-link active" : "nav-link"} aria-current={view === "library" ? "page" : undefined} onClick={() => openLibrary()}>My library</button>}
           {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => { setSellerListingsLoading(true); setView("seller"); }}>Seller studio</button>}
+          {user && <button className={view === "organizations" ? "nav-link active" : "nav-link"} aria-current={view === "organizations" ? "page" : undefined} onClick={() => setView("organizations")}>Organizations</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
         </div>
       </nav>
@@ -467,6 +469,8 @@ export default function App() {
           </article>)}</div>}
         </section>
       )}
+
+      {view === "organizations" && user && <OrganizationWorkspace />}
 
       {view === "seller" && (
         <SellerStudio
