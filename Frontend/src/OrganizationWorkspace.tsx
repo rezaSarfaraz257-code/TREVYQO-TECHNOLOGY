@@ -95,6 +95,30 @@ export default function OrganizationWorkspace() {
     }
   }, [loadWorkspaces, selectedId]);
 
+  const refreshMemberships = useCallback(async (organizationId: number) => {
+    membershipControllerRef.current?.abort();
+    const controller = new AbortController();
+    membershipControllerRef.current = controller;
+    setMembershipsLoading(true);
+    setError(null);
+    try {
+      const result = await getOrganizationMemberships(organizationId, controller.signal);
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setMemberships(result.results);
+        setMembershipOrganizationId(organizationId);
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setError(errorMessage(reason));
+      }
+    } finally {
+      if (membershipControllerRef.current === controller) {
+        membershipControllerRef.current = null;
+        setMembershipsLoading(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     getOrganizations()
@@ -120,33 +144,9 @@ export default function OrganizationWorkspace() {
       workspaceControllerRef.current?.abort();
       membershipControllerRef.current?.abort();
     };
-  }, [loadWorkspaces]);
+  }, [loadWorkspaces, refreshMemberships]);
 
 
-
-  const refreshMemberships = useCallback(async (organizationId: number) => {
-    membershipControllerRef.current?.abort();
-    const controller = new AbortController();
-    membershipControllerRef.current = controller;
-    setMembershipsLoading(true);
-    setError(null);
-    try {
-      const result = await getOrganizationMemberships(organizationId, controller.signal);
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setMemberships(result.results);
-        setMembershipOrganizationId(organizationId);
-      }
-    } catch (reason) {
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setError(errorMessage(reason));
-      }
-    } finally {
-      if (membershipControllerRef.current === controller) {
-        membershipControllerRef.current = null;
-        setMembershipsLoading(false);
-      }
-    }
-  }, []);
 
   async function changeMembershipRole(membership: OrganizationMembership, role: "admin" | "member") {
     const organizationId = selected?.id;
