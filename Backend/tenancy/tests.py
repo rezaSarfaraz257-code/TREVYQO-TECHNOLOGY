@@ -80,3 +80,98 @@ class TenantBoundaryTests(TestCase):
             AuditEvent.objects.filter(pk=event.pk).update(action="bulk-tampered")
         with self.assertRaises(Exception):
             AuditEvent.objects.filter(pk=event.pk).delete()
+
+
+class MembershipLifecycleTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(
+            username="lifecycle-owner@example.com",
+            email="lifecycle-owner@example.com",
+            password="Safe-Unique-Password-101!",
+        )
+        self.member_user = User.objects.create_user(
+            username="lifecycle-member@example.com",
+            email="lifecycle-member@example.com",
+            password="Safe-Unique-Password-102!",
+        )
+        self.outsider = User.objects.create_user(
+            username="lifecycle-outsider@example.com",
+            email="lifecycle-outsider@example.com",
+            password="Safe-Unique-Password-103!",
+        )
+        self.organization = Organization.objects.create(
+            name="Lifecycle Org", slug="lifecycle-org", created_by=self.owner
+        )
+        self.owner_membership = Membership.objects.create(
+            organization=self.organization, user=self.owner, role=Membership.Role.OWNER
+        )
+        self.member_membership = Membership.objects.create(
+            organization=self.organization, user=self.member_user, role=Membership.Role.MEMBER
+        )
+        self.url = f"/api/v1/organizations/{self.organization.pk}/memberships/"
+
+    def test_member_can_list_memberships_but_outsider_cannot(self):
+        self.client.force_authenticate(user=self.member_user)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["results"]), 2)
+
+        self.client.force_authenticate(user=self.outsider)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 404)
+
+    def test_only_owner_can_change_membership_role_and_audit_is_written(self):
+        self.client.force_authenticate(user=self.member_user)
+        response = self.client.patch(
+            f"{self.url}{self.member_membership.pk}/", {"role": Membership.Role.ADMIN}, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"{self.url}{self.member_membership.pk}/", {"role": Membership.Role.ADMIN}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.member_membership.refresh_from_db()
+        self.assertEqual(self.member_membership.role, Membership.Role.ADMIN)
+        self.assertTrue(AuditEvent.objects.filter(
+            organization=self.organization,
+            actor=self.owner,
+            action="membership.role_changed",
+            target_id=str(self.member_membership.pk),
+        ).exists())
+
+    def test_last_owner_cannot_be_demoted_or_removed(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"{self.url}{self.owner_membership.pk}/", {"role": Membership.Role.MEMBER}, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+        self.owner_membership.refresh_from_db()
+        self.assertEqual(self.owner_membership.role, Membership.Role.OWNER)
+
+        response = self.client.delete(f"{self.url}{self.owner_membership.pk}/")
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Membership.objects.filter(pk=self.owner_membership.pk).exists())
+
+    def test_owner_can_remove_member_and_audit_is_written(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.delete(f"{self.url}{self.member_membership.pk}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Membership.objects.filter(pk=self.member_membership.pk).exists())
+        self.assertTrue(AuditEvent.objects.filter(
+            organization=self.organization,
+            actor=self.owner,
+            action="membership.removed",
+            target_id=str(self.member_membership.pk),
+        ).exists())
+
+    def test_role_endpoint_rejects_owner_assignment(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.patch(
+            f"{self.url}{self.member_membership.pk}/", {"role": Membership.Role.OWNER}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.member_membership.refresh_from_db()
+        self.assertEqual(self.member_membership.role, Membership.Role.MEMBER)
