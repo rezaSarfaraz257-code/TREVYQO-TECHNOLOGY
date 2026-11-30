@@ -14,7 +14,12 @@ function slugify(value: string) {
 }
 
 function resolveSlug(name: string, requestedSlug: string, prefix: "organization" | "workspace") {
-  if (requestedSlug) return slugify(requestedSlug);
+  if (requestedSlug) {
+    const normalized = requestedSlug.toLowerCase();
+    return normalized.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(normalized)
+      ? normalized
+      : "";
+  }
   // Django SlugField uses ASCII by default. Keep Persian and other non-Latin
   // organization names valid by assigning a readable, collision-resistant fallback.
   return slugify(name) || `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
@@ -29,6 +34,7 @@ export default function OrganizationWorkspace() {
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
   const [workspacesLoading, setWorkspacesLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const selected = organizations.find((item) => item.id === selectedId) ?? null;
@@ -108,12 +114,13 @@ export default function OrganizationWorkspace() {
     const name = String(data.get("name") ?? "").trim();
     const requestedSlug = String(data.get("slug") ?? "").trim();
     const slug = resolveSlug(name, requestedSlug, "organization");
-    if (saving) return;
+    if (savingRef.current) return;
     if (name.length < 2 || name.length > 120) {
       setError("Organization name must be between 2 and 120 characters.");
       return;
     }
-    if (!slug) { setError("Enter a valid organization name or URL slug."); return; }
+    if (!slug) { setError("Use a URL slug with lowercase letters, numbers, and single hyphens only."); return; }
+    savingRef.current = true;
     setSaving(true); setError(null); setNotice(null);
     try {
       const created = await createOrganization({ name, slug });
@@ -125,6 +132,7 @@ export default function OrganizationWorkspace() {
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -137,12 +145,13 @@ export default function OrganizationWorkspace() {
     const name = String(data.get("name") ?? "").trim();
     const requestedSlug = String(data.get("slug") ?? "").trim();
     const slug = resolveSlug(name, requestedSlug, "workspace");
-    if (saving) return;
+    if (savingRef.current) return;
     if (name.length < 2 || name.length > 120) {
       setError("Workspace name must be between 2 and 120 characters.");
       return;
     }
-    if (!slug) { setError("Enter a valid workspace name or URL slug."); return; }
+    if (!slug) { setError("Use a URL slug with lowercase letters, numbers, and single hyphens only."); return; }
+    savingRef.current = true;
     setSaving(true); setError(null); setNotice(null);
     try {
       const created = await createWorkspace({ organization: selected.id, name, slug });
@@ -152,6 +161,7 @@ export default function OrganizationWorkspace() {
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
