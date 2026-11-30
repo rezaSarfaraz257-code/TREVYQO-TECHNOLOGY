@@ -2,7 +2,7 @@
 
 **Branch:** `phase12/agent-4-production-readiness`  
 **Base:** `main` (baseline `540a1d76c7d6714bd62fb0e9816ecc8aeae9f17f`)  
-**Status:** In progress — not a production approval.
+**Status:** CI gates passed on PR #31 — not a production approval.
 
 ## Work completed in this branch
 
@@ -26,16 +26,16 @@ These are historical evidence from the prior Agent 4 branch, not newly executed 
 
 | Gate | Status | Evidence / limitation |
 |---|---|---|
-| Backend unit/integration tests | Pending Phase 12 CI | Quality workflow now includes branch |
-| PostgreSQL integration/migrations | Pending Phase 12 CI | Quality workflow now includes branch |
-| Frontend typecheck/lint/build | Pending Phase 12 CI | Quality workflow now includes branch |
-| Python dependency audit | Pending Phase 12 CI | Prior report had unresolved advisories; current pinned set must be re-audited |
-| npm dependency audit | Pending Phase 12 CI | Existing security workflow |
-| Secret scanning | Pending Phase 12 CI | Existing Gitleaks job |
+| Backend unit/integration tests | Passed | 186 tests, 6 skipped, 0 failures (Django test suite) |
+| PostgreSQL integration/migrations | Passed | PostgreSQL 16 service; migrations applied; 186 tests, 6 skipped, 0 failures |
+| Frontend typecheck/lint/build | Passed | TypeScript, ESLint, Vite production build completed |
+| Python dependency audit | Passed | Current pinned backend dependencies passed pip-audit |
+| npm dependency audit | Passed | Current frontend dependency tree passed high/critical audit gate |
+| Secret scanning | Passed | Gitleaks history scan passed |
 | Browser E2E journeys | Not implemented/verified | No Playwright configuration or E2E suite was found at the inspected expected paths |
 | API contract validation | Not verified | No contract validation gate was found in the inspected Quality workflow |
 | Container image scanning | Not verified | No Dockerfile/container build target was found at the inspected root/backend paths |
-| Encrypted PostgreSQL restore | Historical CI drill passed; rerun pending | Does not establish production backup retention or RPO/RTO |
+| Encrypted PostgreSQL restore | Passed in Phase 12 CI | PostgreSQL 16 encrypted custom-format backup; checksum; decrypt stream; isolated restore; application row verification. No production retention/PITR/RPO/RTO proof. |
 | Render deployment/HTTPS/smoke | External verification required | No production credentials or live service access used |
 | Private object storage/ClamAV | External acceptance required | Provisioning, worker, signatures, EICAR/quarantine and access-denial evidence required |
 | HesabPay sandbox lifecycle | External acceptance required | Merchant/webhook credentials and real sandbox transaction evidence required |
@@ -43,7 +43,7 @@ These are historical evidence from the prior Agent 4 branch, not newly executed 
 
 ## Security and operational blockers carried forward
 
-1. Re-run `pip-audit --strict` against the current dependency pins and remediate any active advisories; do not suppress findings to make CI green.
+1. Keep dependency audits running on every release candidate; current Python and npm audits passed, but re-run after dependency changes.
 2. Build browser E2E coverage against a disposable, non-production environment with real application flows and provider sandbox confirmation. Never treat mocked payment success as evidence.
 3. Verify tenant authorization and IDOR resistance with cross-tenant negative tests; a tenant model or UI selector is not proof of isolation.
 4. Complete a coordinated HttpOnly cookie/CSRF migration if browser JWTs remain in localStorage. Do not partially change the auth contract.
@@ -52,6 +52,6 @@ These are historical evidence from the prior Agent 4 branch, not newly executed 
 7. Verify Render health/readiness, TLS, migrations, rollback, private bucket policy, ClamAV worker, and HesabPay sandbox externally.
 8. Obtain independent security and accounting approval before any live financial operation.
 
-## Release decision
+## Phase 12 PR #31 CI evidence\n\nThe PR-triggered GitHub Actions runs completed successfully on merge ref `b4364224439531da5b8dbc3dcc4eb181e1c30a69`:\n\n- Quality run `46503443045`: backend test suite passed (186 tests, 6 skipped), PostgreSQL 16 migration/integration suite passed (186 tests, 6 skipped), and frontend typecheck/lint/production build passed.\n- Security run `46503442744`: Python dependency audit, npm high/critical audit, and Gitleaks all passed.\n- Recovery run `46503442769`: encrypted PostgreSQL backup, SHA-256 checksum verification, isolated restore and restored-data assertion passed.\n\nSix backend tests were skipped by the repository's existing test configuration; the skipped tests must be reviewed before launch. Expected negative-path integrity exceptions were logged by tests and did not fail the suites.\n\n## Release decision
 
 **NO-GO for production launch and live financial operations.** A passing CI run is necessary but insufficient. Release approval requires all critical gates above to be evidenced, external dependencies to be provisioned and tested, and critical/high security findings to be closed or formally risk-accepted by the responsible owner.
