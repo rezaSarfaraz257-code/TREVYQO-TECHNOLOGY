@@ -3,8 +3,8 @@
 ## Scope and baseline
 
 - Repository: `rezaSarfaraz257-code/TREVYQO-TECHNOLOGY`
-- Reviewed baseline: `main` at `27056cb9071cb7b466c9738d87e14670e3af7fb0`
-- Work branch created from that baseline: `agent-3/commerce-financial-security`
+- Reviewed baseline: `main` at `540a1d76c7d6714bd62fb0e9816ecc8aeae9f17f`
+- Work branch created from that baseline: `phase12/agent-3-commerce-completion`
 - Primary review areas: `Backend/commerce/models.py`, `views.py`, `payment_services.py`, `payment_views.py`, `providers/hesabpay.py`, `ledger_services.py`, `refund_services.py`, financial migrations, and payment/ledger/refund/reconciliation tests.
 - This is an initial source review, not a completed production security assessment. No production credentials, provider calls, database changes, or live financial operations were used.
 
@@ -72,9 +72,19 @@ The repository already contains substantial, defensive AFN/HesabPay checkout, we
 The branch now adds a narrow financial-integrity safeguard without changing frontend, DevOps, provider credentials, payment activation, or existing financial rows:
 
 - `PaymentAttempt.save()` rejects changes to the immutable purchase/payment snapshot: order, provider, idempotency key, amount in minor units, and currency.
-- Provider session ID, provider transaction ID, checkout URL, and expiry are write-once. The first verified/provider-returned value may be stored; later replacement or clearing is rejected.
+- Provider session ID, provider transaction ID, and checkout URL are write-once. Expiry remains mutable lifecycle metadata so an expired provider session can be recorded.
 - Migration `0013_payment_attempt_snapshot_guard` installs a PostgreSQL trigger enforcing the same invariants below the Django model layer, protecting against direct SQL and bulk ORM updates.
 - Regression tests cover model-level tampering, write-once provider references, PostgreSQL direct-SQL rejection, and the existing ledger mismatch detector using an intentionally corrupted legacy-row fixture.
 - No historical financial data is rewritten. The migration is forward-only in effect and has a reversible trigger removal for controlled rollback.
 
 Validation status: source and migration were reviewed, but the backend test suite and PostgreSQL CI have not yet been observed passing on this branch. Do not treat this change as production-approved until the pull-request checks complete.
+
+
+## Phase 12 follow-up — ForeignKey update alias hardening
+
+- Normalized Django model field names and attnames before evaluating `update_fields`, closing a model-layer bypass where `update_fields=["order"]` could otherwise evade the immutable `order_id` comparison on non-PostgreSQL databases.
+- Added a regression test attempting to reassign a payment attempt to a different order through the ForeignKey field name; the save must raise `ValidationError` and the persisted order association must remain unchanged.
+- The PostgreSQL trigger continues to enforce the same invariant for direct SQL and bulk updates.
+- This change touches only Agent 3 commerce model/tests/docs. No frontend, DevOps, tenancy-owned files, provider credentials, payment activation, or existing financial rows are changed.
+
+Validation remains pending: no test run or CI result for this exact Phase 12 head has yet been observed. Do not merge until the exact head passes backend tests on SQLite and PostgreSQL, migration checks, and the repository quality/security workflows.
