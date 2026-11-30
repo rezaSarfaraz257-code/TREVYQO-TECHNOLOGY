@@ -80,6 +80,9 @@ export default function App() {
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
   const refundRequestsInFlightRef = useRef(new Set<string>());
   const refundSubmissionsInFlightRef = useRef(new Set<string>());
+  // Reuse the same key after an ambiguous network failure so a retry cannot
+  // accidentally create a second refund request for the same order/reason.
+  const refundIdempotencyRef = useRef<Record<string, { reason: string; key: string }>>({});
   const refundLoadedRef = useRef(new Set<string>());
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
@@ -190,9 +193,15 @@ export default function App() {
     if (refundSubmissionsInFlightRef.current.has(orderId)) return;
     refundSubmissionsInFlightRef.current.add(orderId);
     setRefundBusyOrderId(orderId);
+    const previousAttempt = refundIdempotencyRef.current[orderId];
+    const idempotencyKey = previousAttempt?.reason === reason
+      ? previousAttempt.key
+      : makeIdempotencyKey();
+    refundIdempotencyRef.current[orderId] = { reason, key: idempotencyKey };
     try {
-      const refund = await createRefundRequest(orderId, reason, makeIdempotencyKey());
+      const refund = await createRefundRequest(orderId, reason, idempotencyKey);
       if (generation !== sessionGenerationRef.current) return;
+      delete refundIdempotencyRef.current[orderId];
       setRefundsByOrder((current) => ({ ...current, [orderId]: refund }));
       setNotice({ kind: "success", message: "Refund request submitted. This is a request for review, not confirmation that money has been returned." });
     } catch (reasonError) {
