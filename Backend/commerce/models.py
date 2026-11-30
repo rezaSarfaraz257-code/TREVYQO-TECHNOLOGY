@@ -229,7 +229,6 @@ class PaymentAttempt(models.Model):
                 "currency",
                 "provider_session_id",
                 "checkout_url",
-                "expires_at",
                 "provider_transaction_id",
             ).first()
             if existing:
@@ -255,7 +254,6 @@ class PaymentAttempt(models.Model):
                 write_once_fields = (
                     "provider_session_id",
                     "checkout_url",
-                    "expires_at",
                     "provider_transaction_id",
                 )
                 for field_name in write_once_fields:
