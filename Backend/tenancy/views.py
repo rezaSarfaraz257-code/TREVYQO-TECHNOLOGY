@@ -1,7 +1,6 @@
 from rest_framework import generics, permissions
-from rest_framework.exceptions import NotFound
 
-from .models import Membership, Organization, Workspace
+from .models import Organization, Workspace
 from .serializers import OrganizationSerializer, WorkspaceSerializer
 
 
@@ -36,10 +35,4 @@ class WorkspaceListCreateView(generics.ListCreateAPIView):
         return queryset
 
     def perform_create(self, serializer):
-        organization = serializer.validated_data["organization"]
-        if not Membership.objects.filter(
-            organization=organization, user=self.request.user,
-            role__in=[Membership.Role.OWNER, Membership.Role.ADMIN],
-        ).exists():
-            raise NotFound("Organization not found.")
         serializer.save()
