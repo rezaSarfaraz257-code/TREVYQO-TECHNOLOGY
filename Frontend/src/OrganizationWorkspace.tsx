@@ -72,6 +72,30 @@ export default function OrganizationWorkspace() {
     }
   }, []);
 
+  const refreshMemberships = useCallback(async (organizationId: number) => {
+    membershipControllerRef.current?.abort();
+    const controller = new AbortController();
+    membershipControllerRef.current = controller;
+    setMembershipsLoading(true);
+    setError(null);
+    try {
+      const result = await getOrganizationMemberships(organizationId, controller.signal);
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setMemberships(result.results);
+        setMembershipOrganizationId(organizationId);
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setError(errorMessage(reason));
+      }
+    } finally {
+      if (membershipControllerRef.current === controller) {
+        membershipControllerRef.current = null;
+        setMembershipsLoading(false);
+      }
+    }
+  }, []);
+
   const loadOrganizations = useCallback(async () => {
     setOrganizationsLoading(true);
     setError(null);
@@ -104,31 +128,7 @@ export default function OrganizationWorkspace() {
     } finally {
       setOrganizationsLoading(false);
     }
-  }, [loadWorkspaces, selectedId]);
-
-  const refreshMemberships = useCallback(async (organizationId: number) => {
-    membershipControllerRef.current?.abort();
-    const controller = new AbortController();
-    membershipControllerRef.current = controller;
-    setMembershipsLoading(true);
-    setError(null);
-    try {
-      const result = await getOrganizationMemberships(organizationId, controller.signal);
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setMemberships(result.results);
-        setMembershipOrganizationId(organizationId);
-      }
-    } catch (reason) {
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setError(errorMessage(reason));
-      }
-    } finally {
-      if (membershipControllerRef.current === controller) {
-        membershipControllerRef.current = null;
-        setMembershipsLoading(false);
-      }
-    }
-  }, []);
+  }, [loadWorkspaces, refreshMemberships, selectedId]);
 
   useEffect(() => {
     let active = true;
