@@ -79,6 +79,7 @@ export default function App() {
   const [refundBusyOrderId, setRefundBusyOrderId] = useState<string | null>(null);
   const [refundReasons, setRefundReasons] = useState<Record<string, string>>({});
   const refundRequestsInFlightRef = useRef(new Set<string>());
+  const refundSubmissionsInFlightRef = useRef(new Set<string>());
   const refundLoadedRef = useRef(new Set<string>());
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const catalogRequestRef = useRef<AbortController | null>(null);
@@ -186,6 +187,8 @@ export default function App() {
       return;
     }
     const generation = sessionGenerationRef.current;
+    if (refundSubmissionsInFlightRef.current.has(orderId)) return;
+    refundSubmissionsInFlightRef.current.add(orderId);
     setRefundBusyOrderId(orderId);
     try {
       const refund = await createRefundRequest(orderId, reason, makeIdempotencyKey());
@@ -195,6 +198,7 @@ export default function App() {
     } catch (reasonError) {
       if (generation === sessionGenerationRef.current) setNotice({ kind: "error", message: messageOf(reasonError) });
     } finally {
+      refundSubmissionsInFlightRef.current.delete(orderId);
       if (generation === sessionGenerationRef.current) setRefundBusyOrderId(null);
     }
   }
