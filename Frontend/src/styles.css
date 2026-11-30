@@ -574,3 +574,34 @@ button:disabled { cursor: not-allowed; }
   .status-dot { forced-color-adjust: auto; border: 1px solid currentColor; }
   .status-pill, .category-chip, .nav-auth { border: 1px solid ButtonText; }
 }
+
+
+/* Resilient application fallback and semantic state styling */
+.app-error {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 16px;
+  width: min(100% - 40px, 620px);
+  min-height: 70vh;
+  margin: 0 auto;
+  color: var(--tvq-text, #f1f4fb);
+}
+.app-error h1 { margin: 0; font-size: clamp(36px, 6vw, 56px); }
+.app-error p:not(.eyebrow) { max-width: 48ch; color: var(--tvq-muted, #9aa6ba); line-height: 1.7; }
+.app-error button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--tvq-border-strong, #3c4b65);
+  border-radius: 10px;
+  color: #101521;
+  background: var(--tvq-accent, #c4d0ff);
+  font: inherit;
+  font-weight: 700;
+}
+.nav-link[aria-current="page"] { color: var(--tvq-text, #f1f4fb); background: var(--tvq-surface-raised, #171f2c); }
+.category-chip[aria-pressed="true"] { border-color: var(--tvq-accent-strong, #a9bbff); }
+[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: reduce) {
+  .app-error *, .app-error *::before, .app-error *::after { animation: none !important; transition: none !important; }
+}
