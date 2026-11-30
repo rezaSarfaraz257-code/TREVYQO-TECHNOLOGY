@@ -54,6 +54,14 @@ class ProductionDatabaseConfigurationTests(SimpleTestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Production DJANGO_ALLOWED_HOSTS", result.stderr)
 
+    def test_production_rejects_wildcard_allowed_hosts(self):
+        result = self.run_settings_import(
+            "postgresql://trevyqo:ci-only@127.0.0.1:5432/trevyqo",
+            allowed_hosts="*",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("wildcard/empty is unsafe", result.stderr)
+
     def test_production_rejects_missing_database_url(self):
         result = self.run_settings_import()
         self.assertNotEqual(result.returncode, 0)
