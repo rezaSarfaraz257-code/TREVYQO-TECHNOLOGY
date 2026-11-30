@@ -5,12 +5,17 @@ from .models import AuditEvent, Membership, Organization, Workspace
 
 
 class OrganizationSerializer(serializers.ModelSerializer):
-    role = serializers.CharField(source="membership_role", read_only=True)
+    role = serializers.SerializerMethodField()
 
     class Meta:
         model = Organization
         fields = ["id", "name", "slug", "role", "created_at"]
         read_only_fields = ["id", "role", "created_at"]
+
+    def get_role(self, organization):
+        return Membership.objects.filter(
+            organization=organization, user=self.context["request"].user
+        ).values_list("role", flat=True).first()
 
     @transaction.atomic
     def create(self, validated_data):
