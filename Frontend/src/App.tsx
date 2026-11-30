@@ -312,7 +312,7 @@ export default function App() {
   }
 
   return (
-    <main className="shell">
+    <main className="shell" id="main-content">\n      <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
           <span className="brand-mark">T</span><span>TREVYQO</span>
