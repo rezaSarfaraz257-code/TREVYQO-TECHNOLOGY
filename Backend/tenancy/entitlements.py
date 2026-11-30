@@ -4,15 +4,20 @@ from .models import Membership, Subscription
 
 
 def organization_entitlements(organization):
-    """Return effective entitlements; inactive or missing subscriptions fail closed."""
+    """Return effective entitlements; uncertain subscription state fails closed."""
     try:
         subscription = organization.subscription
     except Subscription.DoesNotExist:
         return {}
+
+    # Active/trialing without a bounded billing period is ambiguous: do not
+    # grant indefinite access when provider synchronization or lifecycle data
+    # is incomplete.
     if subscription.status not in {Subscription.Status.ACTIVE, Subscription.Status.TRIALING}:
         return {}
-    if subscription.current_period_end and subscription.current_period_end <= timezone.now():
+    if subscription.current_period_end is None or subscription.current_period_end <= timezone.now():
         return {}
+
     entitlements = subscription.plan.entitlements
     return entitlements if subscription.plan.is_active and isinstance(entitlements, dict) else {}
 
