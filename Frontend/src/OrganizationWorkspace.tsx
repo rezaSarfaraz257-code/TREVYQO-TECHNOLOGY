@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  createOrganization, createWorkspace, getOrganizations, getWorkspaces,
-  type Organization, type Workspace,
+  createOrganization, createWorkspace, getOrganizationMemberships, getOrganizations,
+  getWorkspaces, removeOrganizationMembership, updateOrganizationMembership,
+  updateWorkspace, deleteWorkspace,
+  type Organization, type OrganizationMembership, type Workspace,
 } from "./api";
 
 function errorMessage(error: unknown) {
@@ -28,6 +30,10 @@ function resolveSlug(name: string, requestedSlug: string, prefix: "organization"
 export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [memberships, setMemberships] = useState<OrganizationMembership[]>([]);
+  const [membershipsLoading, setMembershipsLoading] = useState(false);
+  const [membershipBusyId, setMembershipBusyId] = useState<number | null>(null);
+  const [workspaceBusyId, setWorkspaceBusyId] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selectedOrganizationIdRef = useRef<number | null>(null);
   const [workspaceOrganizationId, setWorkspaceOrganizationId] = useState<number | null>(null);
@@ -107,6 +113,80 @@ export default function OrganizationWorkspace() {
       workspaceControllerRef.current?.abort();
     };
   }, [loadWorkspaces]);
+
+
+  const refreshMemberships = useCallback(async (organizationId: number) => {
+    setMembershipsLoading(true);
+    setError(null);
+    try {
+      const result = await getOrganizationMemberships(organizationId);
+      if (selectedOrganizationIdRef.current === organizationId) setMemberships(result.results);
+    } catch (reason) {
+      if (selectedOrganizationIdRef.current === organizationId) setError(errorMessage(reason));
+    } finally {
+      if (selectedOrganizationIdRef.current === organizationId) setMembershipsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selected && selected.role === "owner") void refreshMemberships(selected.id);
+    else setMemberships([]);
+  }, [selectedId, selected?.role, refreshMemberships]);
+
+  async function changeMembershipRole(membership: OrganizationMembership, role: "admin" | "member") {
+    if (!selected || selected.role !== "owner" || membershipBusyId !== null) return;
+    setMembershipBusyId(membership.id); setError(null); setNotice(null);
+    try {
+      await updateOrganizationMembership(selected.id, membership.id, role);
+      await refreshMemberships(selected.id);
+      setNotice("Membership role updated.");
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setMembershipBusyId(null); }
+  }
+
+  async function removeMembership(membership: OrganizationMembership) {
+    if (!selected || selected.role !== "owner" || membershipBusyId !== null) return;
+    if (!window.confirm("Remove this member from the organization?")) return;
+    setMembershipBusyId(membership.id); setError(null); setNotice(null);
+    try {
+      await removeOrganizationMembership(selected.id, membership.id);
+      await refreshMemberships(selected.id);
+      await loadOrganizations();
+      setNotice("Membership removed.");
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setMembershipBusyId(null); }
+  }
+
+  async function editWorkspace(workspace: Workspace) {
+    const name = window.prompt("Workspace name", workspace.name);
+    if (name === null) return;
+    const trimmedName = name.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 120) {
+      setError("Workspace name must be between 2 and 120 characters."); return;
+    }
+    const slugInput = window.prompt("Workspace URL slug", workspace.slug);
+    if (slugInput === null) return;
+    const slug = resolveSlug(trimmedName, slugInput.trim(), "workspace");
+    if (!slug) { setError("Use lowercase letters, numbers, and single hyphens only."); return; }
+    setWorkspaceBusyId(workspace.id); setError(null); setNotice(null);
+    try {
+      const updated = await updateWorkspace(workspace.id, { name: trimmedName, slug });
+      setWorkspaces(current => current.map(item => item.id === updated.id ? updated : item));
+      setNotice("Workspace updated.");
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setWorkspaceBusyId(null); }
+  }
+
+  async function removeWorkspace(workspace: Workspace) {
+    if (!window.confirm(`Delete workspace "${workspace.name}"? This cannot be undone.`)) return;
+    setWorkspaceBusyId(workspace.id); setError(null); setNotice(null);
+    try {
+      await deleteWorkspace(workspace.id);
+      setWorkspaces(current => current.filter(item => item.id !== workspace.id));
+      setNotice("Workspace deleted.");
+    } catch (reason) { setError(errorMessage(reason)); }
+    finally { setWorkspaceBusyId(null); }
+  }
 
   const visibleWorkspaces = workspaceOrganizationId === selectedId ? workspaces : [];
 
@@ -234,12 +314,46 @@ export default function OrganizationWorkspace() {
             : <div className="order-list">{visibleWorkspaces.map((workspace) => <article className="order-card" key={workspace.id}>
               <div className="order-top"><div><h3>{workspace.name}</h3><span className="muted">{workspace.slug}</span></div><span className="status-pill">Workspace</span></div>
               <small className="muted">Created {new Date(workspace.created_at).toLocaleDateString()}</small>
+              {["owner", "admin"].includes(selected.role) && <div className="form-row">
+                <button className="secondary-button" type="button" disabled={workspaceBusyId === workspace.id} onClick={() => void editWorkspace(workspace)}>Edit workspace</button>
+                <button className="secondary-button" type="button" disabled={workspaceBusyId === workspace.id} onClick={() => void removeWorkspace(workspace)}>{workspaceBusyId === workspace.id ? "Working…" : "Delete workspace"}</button>
+              </div>}
             </article>)}</div>}
       </div>}
-      <div className="notice">
-        <strong>Other administration APIs are not yet exposed.</strong>
-        <span>Invitations, member and role administration, organization settings, workspace editing, and audit-history retrieval are not simulated here. They require additional backend contracts before a complete UI can be delivered.</span>
-      </div>
+      {selected && selected.role === "owner" && <div className="seller-offers">
+        <div className="section-heading">
+          <div><h3>Members & access</h3><p className="muted">Owner-controlled membership and role administration</p></div>
+          <button className="secondary-button" type="button" onClick={() => void refreshMemberships(selected.id)} disabled={membershipsLoading}>
+            {membershipsLoading ? "Refreshing…" : "Refresh members"}
+          </button>
+        </div>
+        {membershipsLoading ? <div className="empty-state" role="status">Loading organization members…</div>
+          : memberships.length === 0 ? <div className="empty-state">No membership records returned.</div>
+            : <div className="order-list">{memberships.map(member => <article className="order-card" key={member.id}>
+              <div className="order-top">
+                <div><strong>Account #{member.user}</strong><small className="muted">Joined {new Date(member.created_at).toLocaleDateString()}</small></div>
+                <span className="status-pill">{member.role}</span>
+              </div>
+              <div className="form-row">
+                <label>Role
+                  <select value={member.role} disabled={member.role === "owner" || membershipBusyId === member.id}
+                    onChange={event => void changeMembershipRole(member, event.target.value as "admin" | "member")}>
+                    <option value="admin">Administrator</option>
+                    <option value="member">Member</option>
+                  </select>
+                </label>
+                {member.role !== "owner" && <button className="secondary-button" type="button"
+                  disabled={membershipBusyId === member.id} onClick={() => void removeMembership(member)}>
+                  {membershipBusyId === member.id ? "Updating…" : "Remove member"}
+                </button>}
+              </div>
+            </article>)}</div>}
+        <p className="muted">The backend protects the final owner and authorizes all membership changes. Member invitations are not available because no invitation API is exposed.</p>
+      </div>}
+      {selected && <div className="notice">
+        <strong>Administration boundaries</strong>
+        <span>Member roles and removal plus workspace editing and deletion use live backend endpoints. Invitations, organization settings, and audit-history retrieval remain unavailable in the current API and are intentionally not simulated.</span>
+      </div>}
     </section>
   );
 }
