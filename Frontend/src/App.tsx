@@ -330,10 +330,10 @@ export default function App() {
           <span className="brand-mark">T</span><span>TREVYQO</span>
         </a>
         <div className="nav-actions">
-          <button className={view === "marketplace" ? "nav-link active" : "nav-link"} onClick={() => { setView("marketplace"); setSelectedListing(null); }}>Marketplace</button>
-          {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} onClick={() => setView("orders")}>Orders</button>}
-          {user && <button className={view === "library" ? "nav-link active" : "nav-link"} onClick={() => void openLibrary()}>My library</button>}
-          {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} onClick={() => setView("seller")}>Seller studio</button>}
+          <button className={view === "marketplace" ? "nav-link active" : "nav-link"} aria-current={view === "marketplace" ? "page" : undefined} onClick={() => { setView("marketplace"); setSelectedListing(null); }}>Marketplace</button>
+          {user && <button className={view === "orders" ? "nav-link active" : "nav-link"} aria-current={view === "orders" ? "page" : undefined} onClick={() => setView("orders")}>Orders</button>}
+          {user && <button className={view === "library" ? "nav-link active" : "nav-link"} aria-current={view === "library" ? "page" : undefined} onClick={() => openLibrary()}>My library</button>}
+          {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => setView("seller")}>Seller studio</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
         </div>
       </nav>
@@ -355,12 +355,12 @@ export default function App() {
             </form>
             <div className="status-line"><span className="status-dot" /> Live marketplace catalog</div>
           </section>
-          <section className="catalog" aria-labelledby="catalog-title">
+          <section className="catalog" aria-labelledby="catalog-title" aria-busy={loading}>
             <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count" aria-live="polite">{totalCount.toLocaleString()} {totalCount === 1 ? "result" : "results"}</span></div>
             <div className="catalog-controls">
               <div className="category-list" aria-label="Filter by category">
-              <button className={selectedCategory === null ? "category-chip active" : "category-chip"} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
-              {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} key={category.id} onClick={() => { setLoading(true); setSelectedCategory(category.id); }} type="button">{category.name}</button>)}
+              <button className={selectedCategory === null ? "category-chip active" : "category-chip"} aria-pressed={selectedCategory === null} onClick={() => { setLoading(true); setSelectedCategory(null); }} type="button">All categories</button>
+              {categories.map((category) => <button className={selectedCategory === category.id ? "category-chip active" : "category-chip"} aria-pressed={selectedCategory === category.id} key={category.id} onClick={() => { setLoading(true); setSelectedCategory(category.id); }} type="button">{category.name}</button>)}
               </div>
               <label className="sort-control">Sort by
                 <select value={ordering} onChange={(event) => { setLoading(true); setOrdering(event.target.value as ListingOrdering); }}>
@@ -430,7 +430,7 @@ export default function App() {
       )}
 
       {view === "orders" && (
-        <section className="workspace-page">
+        <section className="workspace-page" aria-busy={ordersLoading}>
           <div className="section-heading"><div><p className="eyebrow">PURCHASE HISTORY</p><h2>Your orders</h2></div><button className="secondary-button" onClick={() => void refreshOrders()}>Refresh status</button></div>
           <p className="panel-copy">An order is marked paid only after the provider's verified webhook is processed. A checkout redirect alone is not proof of payment.</p>
           {providerReturnStatus && <div className="payment-state"><strong>Payment provider returned: {providerReturnStatus.replaceAll("_", " ")}</strong><span>This is an untrusted browser navigation result, not a payment confirmation. The order below shows the verified server-side state.</span></div>}
@@ -457,7 +457,7 @@ export default function App() {
       )}
 
       {view === "library" && (
-        <section className="workspace-page">
+        <section className="workspace-page" aria-busy={ordersLoading}>
           <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
           <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
           {ordersLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your library…</div> : orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
