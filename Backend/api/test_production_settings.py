@@ -10,7 +10,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
 class ProductionDatabaseConfigurationTests(SimpleTestCase):
-    def run_settings_import(self, database_url=None, storage_backend="s3"):
+    def run_settings_import(self, database_url=None, storage_backend="s3", allowed_hosts="marketplace.example.test"):
         env = os.environ.copy()
         env.update({
             "DJANGO_DEBUG": "false",
@@ -22,6 +22,10 @@ class ProductionDatabaseConfigurationTests(SimpleTestCase):
             "PRIVATE_ASSET_STORAGE_BUCKET": "ci-private-bucket",
             "PRIVATE_ASSET_STORAGE_REGION": "us-east-1",
         })
+        if allowed_hosts is None:
+            env.pop("DJANGO_ALLOWED_HOSTS", None)
+        else:
+            env["DJANGO_ALLOWED_HOSTS"] = allowed_hosts
         if database_url is None:
             env.pop("DATABASE_URL", None)
         else:
@@ -30,6 +34,33 @@ class ProductionDatabaseConfigurationTests(SimpleTestCase):
             [sys.executable, "-c", "import config.settings; print(f'PRIVATE_ASSET_STORAGE_ENABLED = {config.settings.PRIVATE_ASSET_STORAGE_ENABLED}')"], cwd=BACKEND_DIR, env=env,
             capture_output=True, text=True, timeout=15, check=False,
         )
+
+    def test_production_rejects_missing_allowed_hosts_instead_of_using_render_fallback(self):
+        env = os.environ.copy()
+        env.update({
+            "DJANGO_DEBUG": "false",
+            "DJANGO_SECRET_KEY": "ci-production-settings-test-secret-not-for-deployment-000000000000",
+            "RENDER_EXTERNAL_HOSTNAME": "should-not-be-trusted.onrender.com",
+            "SECURE_SSL_REDIRECT": "true",
+            "SECURE_HSTS_SECONDS": "31536000",
+            "DATABASE_URL": "postgresql://trevyqo:ci-only@127.0.0.1:5432/trevyqo",
+            "PRIVATE_ASSET_STORAGE_BACKEND": "disabled",
+        })
+        env.pop("DJANGO_ALLOWED_HOSTS", None)
+        result = subprocess.run(
+            [sys.executable, "-c", "import config.settings"], cwd=BACKEND_DIR,
+            env=env, capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Production DJANGO_ALLOWED_HOSTS", result.stderr)
+
+    def test_production_rejects_wildcard_allowed_hosts(self):
+        result = self.run_settings_import(
+            "postgresql://trevyqo:ci-only@127.0.0.1:5432/trevyqo",
+            allowed_hosts="*",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("wildcard/empty is unsafe", result.stderr)
 
     def test_production_rejects_missing_database_url(self):
         result = self.run_settings_import()
