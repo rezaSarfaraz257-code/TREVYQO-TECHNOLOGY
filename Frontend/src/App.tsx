@@ -621,7 +621,20 @@ function SellerStudio({
     }
   }, [onNotice]);
 
-  useEffect(() => { void refreshLedger(); }, [refreshLedger]);
+  useEffect(() => {
+    let active = true;
+    getSellerLedgerSummary()
+      .then((summary) => {
+        if (active) setLedgerSummary(summary);
+      })
+      .catch((reason: unknown) => {
+        if (active) onNotice({ kind: "error", message: messageOf(reason) });
+      })
+      .finally(() => {
+        if (active) setLedgerLoading(false);
+      });
+    return () => { active = false; };
+  }, [onNotice]);
 
   const refreshSellerOrders = useCallback(async () => {
     setOrdersBusy(true);
