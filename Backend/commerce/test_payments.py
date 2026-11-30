@@ -976,6 +976,26 @@ class HesabPayPaymentTests(TestCase):
         with self.assertRaises(ValidationError):
             attempt.save(update_fields=["provider_transaction_id"])
 
+    def test_all_provider_session_metadata_is_write_once(self):
+        attempt = self.create_attempt()
+        attempt.provider_session_id = "session-verified-001"
+        attempt.checkout_url = "https://checkout.hesab.com/pay/session-verified-001"
+        attempt.expires_at = timezone.now() + timedelta(minutes=15)
+        attempt.save(update_fields=["provider_session_id", "checkout_url", "expires_at"])
+        attempt.refresh_from_db()
+
+        replacements = (
+            ("provider_session_id", "session-attacker-002"),
+            ("checkout_url", "https://checkout.hesab.com/pay/attacker"),
+            ("expires_at", timezone.now() + timedelta(hours=2)),
+        )
+        for field, value in replacements:
+            with self.subTest(field=field):
+                setattr(attempt, field, value)
+                with self.assertRaises(ValidationError):
+                    attempt.save(update_fields=[field])
+                attempt.refresh_from_db()
+
     def test_database_rejects_invalid_payment_event_enums(self):
         attempt = self.create_attempt()
         base = {
