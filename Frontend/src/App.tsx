@@ -157,6 +157,9 @@ export default function App() {
       setOrders(result.results);
       setPaymentAttemptsByOrder({});
       setExpandedPaymentOrderId(null);
+      setRefundsByOrder({});
+      setRefundLoading({});
+      setRefundReasons({});
     } finally {
       if (generation === sessionGenerationRef.current) setOrdersLoading(false);
     }
@@ -585,7 +588,23 @@ function SellerStudio({
   const [profileBusy, setProfileBusy] = useState(false);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
   const [ordersBusy, setOrdersBusy] = useState(true);
+  const [ledgerSummary, setLedgerSummary] = useState<SellerLedgerSummary | null>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
+
+  const refreshLedger = useCallback(async () => {
+    setLedgerLoading(true);
+    try {
+      const summary = await getSellerLedgerSummary();
+      setLedgerSummary(summary);
+    } catch (reason) {
+      onNotice({ kind: "error", message: messageOf(reason) });
+    } finally {
+      setLedgerLoading(false);
+    }
+  }, [onNotice]);
+
+  useEffect(() => { void refreshLedger(); }, [refreshLedger]);
 
   const refreshSellerOrders = useCallback(async () => {
     setOrdersBusy(true);
@@ -749,6 +768,29 @@ function SellerStudio({
           {editingListing && <button className="text-button" type="button" onClick={() => setEditingListing(null)}>Cancel editing</button>}
           <small>Use integer minor units. The server validates category, seller ownership, and listing status.</small>
         </form>
+      </div>
+      <div className="seller-offers" aria-busy={ledgerLoading}>
+        <div className="section-heading">
+          <h3>Financial overview</h3>
+          <button className="secondary-button" type="button" onClick={() => void refreshLedger()} disabled={ledgerLoading}>
+            {ledgerLoading ? "Refreshing…" : "Refresh ledger"}
+          </button>
+        </div>
+        {ledgerLoading ? <div className="empty-state" role="status">Loading verified ledger…</div>
+          : !ledgerSummary ? <div className="empty-state">Financial ledger is unavailable for this seller account.</div>
+            : <>
+              <div className="seller-grid">
+                <div className="seller-form"><small>Payable balance</small><h3>{formatPrice(ledgerSummary.payable_balance_minor_units, ledgerSummary.currency)}</h3></div>
+                <div className="seller-form"><small>Total credited</small><h3>{formatPrice(ledgerSummary.total_credited_minor_units, ledgerSummary.currency)}</h3></div>
+                <div className="seller-form"><small>Total debited</small><h3>{formatPrice(ledgerSummary.total_debited_minor_units, ledgerSummary.currency)}</h3></div>
+              </div>
+              <p className="muted">{ledgerSummary.payouts_enabled ? "Payouts are enabled by the backend." : "Payouts are not enabled. This is an accounting summary, not a withdrawable amount."}</p>
+              {ledgerSummary.entries.length === 0 ? <div className="empty-state">No ledger entries recorded yet.</div>
+                : <div className="order-list">{ledgerSummary.entries.map((entry) => <article className="order-card" key={entry.id}>
+                  <div className="order-top"><div><strong>Order {entry.order_id.slice(0, 8).toUpperCase()}</strong><span className="muted">{new Date(entry.created_at).toLocaleString()}</span></div><span className="status-pill">{entry.side}</span></div>
+                  <strong>{formatPrice(entry.amount_minor_units, entry.currency)}</strong>
+                </article>)}</div>}
+            </>}
       </div>
       <div className="seller-offers">
         <div className="section-heading"><h3>Orders received</h3><button className="secondary-button" onClick={() => void refreshSellerOrders()} disabled={ordersBusy}>{ordersBusy ? "Refreshing…" : "Refresh orders"}</button></div>
