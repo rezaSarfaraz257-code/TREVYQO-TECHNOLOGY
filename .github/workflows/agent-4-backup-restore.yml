@@ -45,12 +45,9 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: "5432"
       PGUSER: postgres
-      PGPASSFILE: ${{ runner.temp }}/trevyqo.pgpass
       PGDATABASE: trevyqo_source
       RESTORE_ALLOWED_HOST: 127.0.0.1
       RESTORE_ENVIRONMENT: non-production
-      AGE_IDENTITY: ${{ runner.temp }}/trevyqo-age-identity
-      BACKUP_DIR: ${{ runner.temp }}/trevyqo-encrypted-backups
     steps:
       - uses: actions/checkout@v4
       - name: Install PostgreSQL client and age
@@ -83,11 +80,11 @@ jobs:
         run: bash scripts/qa/backup_postgres_encrypted.sh
       - name: Restore to a new isolated database
         env:
-          BACKUP_FILE: ${{ runner.temp }}/trevyqo-encrypted-backups
+          BACKUP_DIRECTORY: ${{ runner.temp }}/trevyqo-encrypted-backups
           PGDATABASE: qa_restore_agent4
         run: |
           set -Eeuo pipefail
-          export BACKUP_FILE="$(find "$BACKUP_FILE" -maxdepth 1 -type f -name '*.dump.age' -print -quit)"
+          export BACKUP_FILE="$(find "$BACKUP_DIRECTORY" -maxdepth 1 -type f -name '*.dump.age' -print -quit)"
           test -n "$BACKUP_FILE"
           bash scripts/qa/restore_postgres_isolated.sh
       - name: Verify restored application data and archive hygiene
