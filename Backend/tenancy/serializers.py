@@ -48,6 +48,8 @@ class WorkspaceSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "created_at"]
 
     def validate_organization(self, organization):
+        if self.instance is not None and organization.pk != self.instance.organization_id:
+            raise serializers.ValidationError("A workspace cannot be moved between organizations.")
         user = self.context["request"].user
         if not Membership.objects.filter(organization=organization, user=user).exists():
             raise serializers.ValidationError("Organization not found.")
