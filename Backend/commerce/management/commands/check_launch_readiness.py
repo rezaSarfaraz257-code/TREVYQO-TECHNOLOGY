@@ -1,3 +1,4 @@
+import os
 import secrets
 import subprocess
 import tempfile
@@ -18,21 +19,26 @@ EICAR_TEST_SIGNATURE = (
 
 def clamav_detects_eicar(binary, timeout):
     """Verify the live daemon detects the harmless industry-standard EICAR test signature."""
-    with tempfile.NamedTemporaryFile(
-        mode="wb", prefix="trevyqo-eicar-", suffix=".txt"
-    ) as sample:
-        sample.write(EICAR_TEST_SIGNATURE)
-        sample.flush()
-        result = subprocess.run(
-            [binary, "--no-summary", "--fdpass", sample.name],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    # clamdscan returns 1 when a virus/test signature is found, 0 when clean,
-    # and 2 for scanner errors. Only the expected detection is a pass.
-    return result.returncode == 1
+    sample_path = os.path.abspath(
+        f".trevyqo-eicar-{secrets.token_hex(8)}.txt"
+    )
+    try:
+        with open(sample_path, "xb") as sample:
+            sample.write(EICAR_TEST_SIGNATURE)
+            sample.flush()
+            result = subprocess.run(
+                [binary, "--no-summary", "--fdpass", sample_path],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            return result.returncode == 1
+    finally:
+        try:
+            os.unlink(sample_path)
+        except FileNotFoundError:
+            pass
 
 
 class Command(BaseCommand):
