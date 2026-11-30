@@ -14,6 +14,11 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = ["id", "role", "created_at"]
 
     def get_role(self, organization):
+        # List querysets annotate this value to avoid one membership query per row.
+        annotated_role = getattr(organization, "membership_role", None)
+        if annotated_role is not None:
+            return annotated_role
+        # Creation responses are not annotated, so resolve the new owner's role.
         return Membership.objects.filter(
             organization=organization, user=self.context["request"].user
         ).values_list("role", flat=True).first()
