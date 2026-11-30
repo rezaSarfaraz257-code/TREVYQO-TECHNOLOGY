@@ -1,6 +1,7 @@
+from django.db.models import OuterRef, Subquery
 from rest_framework import generics, permissions
 
-from .models import Organization, Workspace
+from .models import Membership, Organization, Workspace
 from .serializers import OrganizationSerializer, WorkspaceSerializer
 
 
@@ -9,8 +10,14 @@ class OrganizationListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        role_for_user = Membership.objects.filter(
+            organization_id=OuterRef("pk"),
+            user=self.request.user,
+        ).values("role")[:1]
         return Organization.objects.filter(
             memberships__user=self.request.user
+        ).annotate(
+            membership_role=Subquery(role_for_user)
         ).distinct().order_by("name", "id")
 
     def get_serializer_context(self):
