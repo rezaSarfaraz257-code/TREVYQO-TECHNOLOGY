@@ -96,7 +96,16 @@ class Subscription(models.Model):
         return f"{self.organization.slug}:{self.plan.code}:{self.status}"
 
 
+class ImmutableAuditEventQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Audit events are append-only.")
+
+    def delete(self):
+        raise ValidationError("Audit events are append-only.")
+
+
 class AuditEvent(models.Model):
+    objects = models.Manager.from_queryset(ImmutableAuditEventQuerySet)()
     organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="audit_events")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="organization_audit_events")
     action = models.CharField(max_length=100)
