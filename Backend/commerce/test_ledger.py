@@ -1,4 +1,5 @@
 from unittest import skipUnless
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -168,10 +169,18 @@ class FinancialLedgerTests(TestCase):
     def test_ledger_rejects_payment_amount_snapshot_mismatch(self):
         from commerce.ledger_services import LedgerPostingError, post_hesabpay_order_payment
 
-        self.attempt.amount_minor_units = 2499
-        self.attempt.save(update_fields=["amount_minor_units"])
-        with self.assertRaises(LedgerPostingError):
-            post_hesabpay_order_payment(self.order, self.attempt)
+        # Simulate a legacy/corrupt snapshot at the service boundary without
+        # violating the PostgreSQL write-once trigger introduced by this branch.
+        from copy import copy
+
+        corrupted_attempt = copy(self.attempt)
+        corrupted_attempt.amount_minor_units = 2499
+        with patch(
+            "commerce.ledger_services.PaymentAttempt.objects.select_for_update"
+        ) as locked_attempts:
+            locked_attempts.return_value.get.return_value = corrupted_attempt
+            with self.assertRaises(LedgerPostingError):
+                post_hesabpay_order_payment(self.order, self.attempt)
         self.assertEqual(LedgerJournal.objects.count(), 0)
 
     def test_seller_ledger_endpoint_is_private_and_read_only(self):

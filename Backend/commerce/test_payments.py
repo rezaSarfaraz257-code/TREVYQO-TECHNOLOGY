@@ -915,6 +915,99 @@ class HesabPayPaymentTests(TestCase):
         event.refresh_from_db()
         self.assertEqual(event.event_type, "payment_success")
 
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_direct_payment_attempt_snapshot_mutation(self):
+        attempt = self.create_attempt()
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentattempt SET amount_minor_units = %s WHERE id = %s",
+                        [2600, str(attempt.pk)],
+                    )
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.amount_minor_units, 2500)
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_allows_first_provider_reference_then_rejects_replacement(self):
+        attempt = self.create_attempt()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_paymentattempt SET provider_transaction_id = %s WHERE id = %s",
+                ["verified-provider-txn-001", str(attempt.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_paymentattempt SET provider_transaction_id = %s WHERE id = %s",
+                        ["attacker-replacement-txn", str(attempt.pk)],
+                    )
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.provider_transaction_id, "verified-provider-txn-001")
+
+
+    def test_financial_snapshot_fields_cannot_be_changed_after_creation(self):
+        attempt = self.create_attempt()
+        for field, value in (
+            ("amount_minor_units", 2600),
+            ("currency", "USD"),
+            ("provider", "another-provider"),
+            ("idempotency_key", "changed-payment-key"),
+        ):
+            with self.subTest(field=field):
+                setattr(attempt, field, value)
+                with self.assertRaises(ValidationError):
+                    attempt.save(update_fields=[field])
+                attempt.refresh_from_db()
+
+    def test_provider_references_can_be_set_once_but_not_replaced_or_cleared(self):
+        attempt = self.create_attempt()
+        attempt.provider_transaction_id = "verified-provider-txn-001"
+        attempt.save(update_fields=["provider_transaction_id"])
+        attempt.refresh_from_db()
+
+        attempt.provider_transaction_id = "different-provider-txn-002"
+        with self.assertRaises(ValidationError):
+            attempt.save(update_fields=["provider_transaction_id"])
+        attempt.refresh_from_db()
+
+        attempt.provider_transaction_id = ""
+        with self.assertRaises(ValidationError):
+            attempt.save(update_fields=["provider_transaction_id"])
+
+    def test_provider_session_references_are_write_once_and_expiry_remains_mutable(self):
+        attempt = PaymentAttempt.objects.create(
+            order=self.order,
+            provider=PaymentAttempt.Provider.HESABPAY,
+            status=PaymentAttempt.Status.PENDING,
+            idempotency_key="write-once-provider-refs",
+            amount_minor_units=self.order.total_minor_units,
+            currency=self.order.currency,
+        )
+        attempt.provider_session_id = "session-verified-001"
+        attempt.checkout_url = "https://checkout.hesab.com/pay/session-verified-001"
+        attempt.expires_at = timezone.now() + timedelta(minutes=15)
+        attempt.save(update_fields=["provider_session_id", "checkout_url", "expires_at"])
+        attempt.refresh_from_db()
+
+        for field, value in (
+            ("provider_session_id", "session-attacker-002"),
+            ("checkout_url", "https://checkout.hesab.com/pay/attacker"),
+        ):
+            with self.subTest(field=field):
+                setattr(attempt, field, value)
+                with self.assertRaises(ValidationError):
+                    attempt.save(update_fields=[field])
+                attempt.refresh_from_db()
+
+        # Expiry is lifecycle metadata: provider/session expiry handling may
+        # legitimately shorten it or mark the session expired.
+        attempt.expires_at = timezone.now() - timedelta(seconds=1)
+        attempt.save(update_fields=["expires_at"])
+        attempt.refresh_from_db()
+        self.assertLess(attempt.expires_at, timezone.now())
+
     def test_database_rejects_invalid_payment_event_enums(self):
         attempt = self.create_attempt()
         base = {
@@ -932,3 +1025,4 @@ class HesabPayPaymentTests(TestCase):
                 with self.assertRaises(IntegrityError):
                     with transaction.atomic():
                         PaymentEvent.objects.create(**base, **values)
+

@@ -1,4 +1,6 @@
 import json
+from copy import copy
+from unittest.mock import patch
 from io import StringIO
 
 from django.contrib.auth import get_user_model
@@ -225,10 +227,21 @@ class FinancialLedgerAuditTests(TestCase):
         )
 
     def test_payment_attempt_transaction_reference_mismatch_is_detected(self):
-        PaymentAttempt.objects.filter(pk=self.attempt.pk).update(
-            provider_transaction_id="different-provider-transaction"
-        )
-        report = self.audit()
+        # Simulate corrupted legacy data in memory; PostgreSQL now correctly
+        # prevents mutating the persisted provider transaction reference.
+        corrupted_attempt = copy(self.attempt)
+        corrupted_attempt.provider_transaction_id = "different-provider-transaction"
+        corrupted_journal = copy(self.journal)
+        corrupted_journal.payment_attempt = corrupted_attempt
+
+        with patch(
+            "commerce.management.commands.audit_financial_ledger.LedgerJournal.objects.select_related"
+        ) as select_journals:
+            queryset = select_journals.return_value
+            queryset.prefetch_related.return_value.order_by.return_value.__getitem__.return_value = [
+                corrupted_journal
+            ]
+            report = self.audit()
         self.assertIn(
             "payment_attempt_transaction_mismatch",
             report["journals"][0]["issues"],
