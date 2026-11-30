@@ -1,0 +1,105 @@
+name: Agent 4 PostgreSQL backup restore drill
+
+on:
+  push:
+    branches: ["agent-4/**"]
+    paths:
+      - "scripts/qa/backup_postgres_encrypted.sh"
+      - "scripts/qa/restore_postgres_isolated.sh"
+      - ".github/workflows/agent-4-backup-restore.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "scripts/qa/backup_postgres_encrypted.sh"
+      - "scripts/qa/restore_postgres_isolated.sh"
+      - ".github/workflows/agent-4-backup-restore.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-4-backup-restore-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  encrypted-postgres-roundtrip:
+    name: Encrypted PostgreSQL backup and isolated restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trevyqo_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trevyqo_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSFILE: ${{ runner.temp }}/trevyqo.pgpass
+      PGDATABASE: trevyqo_source
+      RESTORE_ALLOWED_HOST: 127.0.0.1
+      RESTORE_ENVIRONMENT: non-production
+      AGE_IDENTITY: ${{ runner.temp }}/trevyqo-age-identity
+      BACKUP_DIR: ${{ runner.temp }}/trevyqo-encrypted-backups
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age postgresql-client
+      - name: Prepare ephemeral test credentials and isolated backup directory
+        run: |
+          set -Eeuo pipefail
+          printf '127.0.0.1:5432:*:postgres:postgres\n' > "$PGPASSFILE"
+          chmod 600 "$PGPASSFILE"
+          age-keygen -o "$AGE_IDENTITY"
+          chmod 600 "$AGE_IDENTITY"
+          export AGE_RECIPIENT="$(age-keygen -y "$AGE_IDENTITY")"
+          printf 'AGE_RECIPIENT=%s\n' "$AGE_RECIPIENT" >> "$GITHUB_ENV"
+          mkdir -m 700 "$BACKUP_DIR"
+      - name: Seed disposable source database
+        run: |
+          set -Eeuo pipefail
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname="$PGDATABASE" <<'SQL'
+          CREATE TABLE backup_drill_probe (
+            id integer PRIMARY KEY,
+            payload text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now()
+          );
+          INSERT INTO backup_drill_probe (id, payload)
+          VALUES (1, 'trevyqo-encrypted-backup-restore-roundtrip');
+          SQL
+      - name: Create encrypted custom-format backup
+        run: bash scripts/qa/backup_postgres_encrypted.sh
+      - name: Restore to a new isolated database
+        env:
+          BACKUP_FILE: ${{ runner.temp }}/trevyqo-encrypted-backups
+          PGDATABASE: qa_restore_agent4
+        run: |
+          set -Eeuo pipefail
+          export BACKUP_FILE="$(find "$BACKUP_FILE" -maxdepth 1 -type f -name '*.dump.age' -print -quit)"
+          test -n "$BACKUP_FILE"
+          bash scripts/qa/restore_postgres_isolated.sh
+      - name: Verify restored application data and archive hygiene
+        env:
+          PGDATABASE: qa_restore_agent4
+        run: |
+          set -Eeuo pipefail
+          actual="$(psql --no-password --set=ON_ERROR_STOP=1 --tuples-only --no-align \
+            --command="SELECT payload FROM backup_drill_probe WHERE id = 1")"
+          test "$actual" = "trevyqo-encrypted-backup-restore-roundtrip"
+          if find "$BACKUP_DIR" -maxdepth 1 -type f ! -name '*.dump.age' ! -name '*.dump.age.sha256' | grep -q .; then
+            echo "::error::Unexpected non-encrypted backup artifact found."
+            exit 1
+          fi
+          echo "PASS: PostgreSQL data survived encrypted backup, checksum verification, decryption stream, and isolated restore."
