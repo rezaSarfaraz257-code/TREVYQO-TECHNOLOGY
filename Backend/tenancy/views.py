@@ -82,7 +82,10 @@ class OrganizationMembershipDetailView(generics.RetrieveUpdateDestroyAPIView):
         organization_id = self.kwargs["organization_id"]
         # Serialize all membership mutations for one tenant through its
         # organization row, then re-check the actor's authority under lock.
-        Organization.objects.select_for_update().get(pk=organization_id)
+        try:
+            Organization.objects.select_for_update().get(pk=organization_id)
+        except Organization.DoesNotExist:
+            raise NotFound("Organization not found.")
         actor_membership = Membership.objects.select_for_update().filter(
             organization_id=organization_id, user=self.request.user
         ).first()
@@ -111,6 +114,8 @@ class OrganizationMembershipDetailView(generics.RetrieveUpdateDestroyAPIView):
             if other_owners < 1:
                 raise PermissionDenied("An organization must retain at least one owner.")
         old_role = target.role
+        if new_role == old_role:
+            return Response(self.get_serializer(target).data)
         target.role = new_role
         target.save(update_fields=["role"])
         AuditEvent.objects.create(
