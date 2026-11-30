@@ -13,6 +13,13 @@ function slugify(value: string) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
 }
 
+function resolveSlug(name: string, requestedSlug: string, prefix: "organization" | "workspace") {
+  if (requestedSlug) return slugify(requestedSlug);
+  // Django SlugField uses ASCII by default. Keep Persian and other non-Latin
+  // organization names valid by assigning a readable, collision-resistant fallback.
+  return slugify(name) || `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -100,7 +107,7 @@ export default function OrganizationWorkspace() {
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
     const requestedSlug = String(data.get("slug") ?? "").trim();
-    const slug = slugify(requestedSlug || name);
+    const slug = resolveSlug(name, requestedSlug, "organization");
     if (saving) return;
     if (name.length < 2 || name.length > 120) {
       setError("Organization name must be between 2 and 120 characters.");
@@ -129,7 +136,7 @@ export default function OrganizationWorkspace() {
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
     const requestedSlug = String(data.get("slug") ?? "").trim();
-    const slug = slugify(requestedSlug || name);
+    const slug = resolveSlug(name, requestedSlug, "workspace");
     if (saving) return;
     if (name.length < 2 || name.length > 120) {
       setError("Workspace name must be between 2 and 120 characters.");
@@ -162,7 +169,7 @@ export default function OrganizationWorkspace() {
         <form className="seller-form" onSubmit={(event) => void handleCreateOrganization(event)}>
           <h3>Create organization</h3>
           <label>Organization name<input name="name" required minLength={2} maxLength={120} placeholder="Your team or company" /></label>
-          <label>URL slug<input name="slug" maxLength={80} placeholder="Generated from name when empty" /></label>
+          <label>URL slug<input name="slug" maxLength={80} placeholder="Optional; generated when empty" /></label>
           <button className="primary-button" disabled={saving}>{saving ? "Creating…" : "Create organization"}</button>
           <small>New organizations assign the creator the Owner role and record an audit event.</small>
         </form>
