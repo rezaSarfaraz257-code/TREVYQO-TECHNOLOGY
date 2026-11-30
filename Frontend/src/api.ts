@@ -379,3 +379,59 @@ export function createWorkspace(input: { organization: number; name: string; slu
     body: JSON.stringify(input),
   });
 }
+
+
+export interface RefundRequest {
+  id: string;
+  order_id: string;
+  amount_minor_units: number;
+  currency: string;
+  reason: string;
+  status: "requested" | "approved" | "rejected";
+  requested_at: string;
+  reviewed_at: string | null;
+  review_note: string;
+  provider_refund_executed: boolean;
+  execution_status: string | null;
+  provider_refund_transaction_id: string | null;
+}
+
+export interface SellerLedgerEntry {
+  id: string;
+  journal_id: string;
+  order_id: string;
+  side: "debit" | "credit";
+  amount_minor_units: number;
+  currency: string;
+  created_at: string;
+}
+
+export interface SellerLedgerSummary {
+  currency: string;
+  payable_balance_minor_units: number;
+  total_credited_minor_units: number;
+  total_debited_minor_units: number;
+  payouts_enabled: boolean;
+  entries: SellerLedgerEntry[];
+}
+
+export async function getRefundRequest(orderId: string): Promise<RefundRequest | null> {
+  try {
+    return await request<RefundRequest>(`/orders/${orderId}/refunds/`);
+  } catch (error) {
+    if (error instanceof Error && error.message === "No refund request exists.") return null;
+    throw error;
+  }
+}
+
+export function createRefundRequest(orderId: string, reason: string, idempotencyKey: string) {
+  return request<RefundRequest>(`/orders/${orderId}/refunds/`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export function getSellerLedgerSummary() {
+  return request<SellerLedgerSummary>("/seller/ledger/");
+}
