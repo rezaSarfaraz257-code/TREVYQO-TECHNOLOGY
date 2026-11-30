@@ -36,13 +36,10 @@ def parse_allowed_hosts(raw_value: str | None, *, debug: bool) -> list[str]:
     return [host.strip() for host in value.split(",") if host.strip()]
 
 
-# Render supplies RENDER_EXTERNAL_HOSTNAME for each deployed service. Keep a
-# deterministic fallback for deployments where that variable is not injected,
-# while still allowing explicit DJANGO_ALLOWED_HOSTS to take precedence.
-_allowed_hosts_env = os.getenv("DJANGO_ALLOWED_HOSTS")
-if not _allowed_hosts_env and not DEBUG:
-    _allowed_hosts_env = os.getenv("RENDER_EXTERNAL_HOSTNAME", "trevyqo-technology.onrender.com")
-ALLOWED_HOSTS = parse_allowed_hosts(_allowed_hosts_env, debug=DEBUG)
+# Production must declare its accepted hostnames explicitly. Do not infer a
+# hostname from the hosting provider or silently trust a project-specific
+# fallback: an absent value must fail the validation below.
+ALLOWED_HOSTS = parse_allowed_hosts(os.getenv("DJANGO_ALLOWED_HOSTS"), debug=DEBUG)
 
 if not DEBUG and SECRET_KEY == "django-insecure-local-development-only-change-before-deploying":
     raise RuntimeError("DJANGO_SECRET_KEY must be set to a strong secret in production.")
