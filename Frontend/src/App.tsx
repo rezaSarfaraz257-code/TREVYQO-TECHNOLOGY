@@ -15,6 +15,13 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+function refundStatusDescription(refund: RefundRequest) {
+  if (refund.provider_refund_executed) return "The provider refund was executed and confirmed.";
+  if (refund.status === "requested") return "Your request is awaiting staff review. No money has been returned.";
+  if (refund.status === "approved") return "Your request was approved for provider processing. Approval alone does not confirm that money has been returned.";
+  return refund.review_note || "Your refund request was rejected.";
+}
+
 function checkoutIssue(listing: Listing) {
   if (listing.currency !== "AFN") return "HesabPay checkout currently supports AFN listings only.";
   if (listing.price_minor_units > 99999999) return "This offer exceeds the current HesabPay checkout limit of 999,999.99 AFN.";
@@ -511,7 +518,7 @@ export default function App() {
                 : refundErrorsByOrder[order.id] ? <div className="notice" role="alert"><strong>Refund status unavailable</strong><span>{refundErrorsByOrder[order.id]} Refresh orders to retry.</span></div>
                 : refundsByOrder[order.id] ? <div className="payment-state">
                   <strong>Refund request: {refundsByOrder[order.id]?.status.replaceAll("_", " ")}</strong>
-                  <span>{refundsByOrder[order.id]?.review_note || "Your request is recorded and awaiting review. A request does not mean a refund has been executed."}</span>
+                  <span>{refundStatusDescription(refundsByOrder[order.id]!)}</span>
                   {refundsByOrder[order.id]?.provider_refund_executed && <span>Provider refund execution confirmed.</span>}
                 </div>
                 : <form className="seller-form" onSubmit={(event) => void submitRefundRequest(event, order.id)}>
