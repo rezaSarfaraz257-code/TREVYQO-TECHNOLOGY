@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   createOrganization, createWorkspace, getOrganizations, getWorkspaces,
   type Organization, type Workspace,
@@ -17,7 +17,8 @@ export default function OrganizationWorkspace() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
+  const [workspaceOrganizationId, setWorkspaceOrganizationId] = useState<number | null>(null);
+  const workspaceControllerRef = useRef<AbortController | null>(null);
   const [organizationsLoading, setOrganizationsLoading] = useState(true);
   const [workspacesLoading, setWorkspacesLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -25,43 +26,73 @@ export default function OrganizationWorkspace() {
   const [notice, setNotice] = useState<string | null>(null);
   const selected = organizations.find((item) => item.id === selectedId) ?? null;
 
+  const loadWorkspaces = useCallback(async (organizationId: number) => {
+    workspaceControllerRef.current?.abort();
+    const controller = new AbortController();
+    workspaceControllerRef.current = controller;
+    setWorkspacesLoading(true);
+    setError(null);
+    try {
+      const result = await getWorkspaces(organizationId, controller.signal);
+      if (!controller.signal.aborted) {
+        setWorkspaces(result.results);
+        setWorkspaceOrganizationId(organizationId);
+      }
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(errorMessage(reason));
+    } finally {
+      if (workspaceControllerRef.current === controller) {
+        workspaceControllerRef.current = null;
+        setWorkspacesLoading(false);
+      }
+    }
+  }, []);
+
   const loadOrganizations = useCallback(async () => {
     setOrganizationsLoading(true);
     setError(null);
     try {
       const result = await getOrganizations();
       setOrganizations(result.results);
-      setSelectedId((current) => current !== null && result.results.some((item) => item.id === current)
-        ? current : result.results[0]?.id ?? null);
+      const activeId = selectedId !== null && result.results.some((item) => item.id === selectedId)
+        ? selectedId : result.results[0]?.id ?? null;
+      setSelectedId(activeId);
+      if (activeId !== null) void loadWorkspaces(activeId);
+      else {
+        workspaceControllerRef.current?.abort();
+        setWorkspaces([]);
+        setWorkspaceOrganizationId(null);
+      }
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
       setOrganizationsLoading(false);
     }
-  }, []);
-
-  useEffect(() => { void loadOrganizations(); }, [loadOrganizations]);
+  }, [loadWorkspaces, selectedId]);
 
   useEffect(() => {
-    if (selectedId === null) {
-      setWorkspaces([]);
-      setWorkspacesLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setWorkspaces([]);
-    setWorkspacesLoading(true);
-    setError(null);
-    getWorkspaces(selectedId, controller.signal)
-      .then((result) => setWorkspaces(result.results))
+    let active = true;
+    getOrganizations()
+      .then((result) => {
+        if (!active) return;
+        setOrganizations(result.results);
+        const firstOrganization = result.results[0] ?? null;
+        setSelectedId(firstOrganization?.id ?? null);
+        if (firstOrganization) void loadWorkspaces(firstOrganization.id);
+      })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(reason));
+        if (active) setError(errorMessage(reason));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setWorkspacesLoading(false);
+        if (active) setOrganizationsLoading(false);
       });
-    return () => controller.abort();
-  }, [selectedId, workspaceRefreshKey]);
+    return () => {
+      active = false;
+      workspaceControllerRef.current?.abort();
+    };
+  }, [loadWorkspaces]);
+
+  const visibleWorkspaces = workspaceOrganizationId === selectedId ? workspaces : [];
 
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,6 +106,7 @@ export default function OrganizationWorkspace() {
       const created = await createOrganization({ name, slug });
       setOrganizations((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
       setSelectedId(created.id);
+      void loadWorkspaces(created.id);
       form.reset();
       setNotice("Organization created. Your account is its owner.");
     } catch (reason) {
@@ -130,7 +162,11 @@ export default function OrganizationWorkspace() {
               ? <div className="empty-state">No organizations are associated with this account yet.</div>
               : <div className="stack-form">
                 <label htmlFor="organization-switcher">Active organization</label>
-                <select id="organization-switcher" value={selectedId ?? ""} onChange={(event) => setSelectedId(Number(event.target.value))}>
+                <select id="organization-switcher" value={selectedId ?? ""} onChange={(event) => {
+                  const organizationId = Number(event.target.value);
+                  setSelectedId(organizationId);
+                  void loadWorkspaces(organizationId);
+                }}>
                   {organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name} · {organization.role}</option>)}
                 </select>
                 {selected && <p className="muted">Role: <strong>{selected.role}</strong> · Created {new Date(selected.created_at).toLocaleDateString()}</p>}
@@ -141,8 +177,8 @@ export default function OrganizationWorkspace() {
         <div className="section-heading">
           <h3>{selected.name} workspaces</h3>
           <div className="form-row">
-            <span className="muted">{workspaces.length} loaded</span>
-            <button className="secondary-button" type="button" onClick={() => setWorkspaceRefreshKey((current) => current + 1)} disabled={workspacesLoading}>
+            <span className="muted">{visibleWorkspaces.length} loaded</span>
+            <button className="secondary-button" type="button" onClick={() => void loadWorkspaces(selected.id)} disabled={workspacesLoading}>
               {workspacesLoading ? "Refreshing…" : "Refresh workspaces"}
             </button>
           </div>
@@ -155,8 +191,8 @@ export default function OrganizationWorkspace() {
           {!["owner", "admin"].includes(selected.role) && <small>Only organization owners and administrators can create workspaces.</small>}
         </form>
         {workspacesLoading ? <div className="empty-state" role="status">Loading workspaces…</div>
-          : workspaces.length === 0 ? <div className="empty-state">No workspaces exist in this organization yet.</div>
-            : <div className="order-list">{workspaces.map((workspace) => <article className="order-card" key={workspace.id}>
+          : visibleWorkspaces.length === 0 ? <div className="empty-state">No workspaces exist in this organization yet.</div>
+            : <div className="order-list">{visibleWorkspaces.map((workspace) => <article className="order-card" key={workspace.id}>
               <div className="order-top"><div><h3>{workspace.name}</h3><span className="muted">{workspace.slug}</span></div><span className="status-pill">Workspace</span></div>
               <small className="muted">Created {new Date(workspace.created_at).toLocaleDateString()}</small>
             </article>)}</div>}
