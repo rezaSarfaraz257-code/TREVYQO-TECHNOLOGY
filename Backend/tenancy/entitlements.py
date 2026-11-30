@@ -1,3 +1,5 @@
+from django.utils import timezone
+
 from .models import Membership, Subscription
 
 
@@ -9,7 +11,10 @@ def organization_entitlements(organization):
         return {}
     if subscription.status not in {Subscription.Status.ACTIVE, Subscription.Status.TRIALING}:
         return {}
-    return subscription.plan.entitlements if subscription.plan.is_active else {}
+    if subscription.current_period_end and subscription.current_period_end <= timezone.now():
+        return {}
+    entitlements = subscription.plan.entitlements
+    return entitlements if subscription.plan.is_active and isinstance(entitlements, dict) else {}
 
 
 def feature_enabled(organization, feature):
