@@ -99,7 +99,13 @@ export default function OrganizationWorkspace() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
-    const slug = slugify(String(data.get("slug") || name));
+    const requestedSlug = String(data.get("slug") ?? "").trim();
+    const slug = slugify(requestedSlug || name);
+    if (saving) return;
+    if (name.length < 2 || name.length > 120) {
+      setError("Organization name must be between 2 and 120 characters.");
+      return;
+    }
     if (!slug) { setError("Enter a valid organization name or URL slug."); return; }
     setSaving(true); setError(null); setNotice(null);
     try {
@@ -122,7 +128,13 @@ export default function OrganizationWorkspace() {
     const form = event.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
-    const slug = slugify(String(data.get("slug") || name));
+    const requestedSlug = String(data.get("slug") ?? "").trim();
+    const slug = slugify(requestedSlug || name);
+    if (saving) return;
+    if (name.length < 2 || name.length > 120) {
+      setError("Workspace name must be between 2 and 120 characters.");
+      return;
+    }
     if (!slug) { setError("Enter a valid workspace name or URL slug."); return; }
     setSaving(true); setError(null); setNotice(null);
     try {
