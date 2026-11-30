@@ -3,8 +3,8 @@
 ## Scope and baseline
 
 - Repository: `rezaSarfaraz257-code/TREVYQO-TECHNOLOGY`
-- Reviewed baseline: `main` at `27056cb9071cb7b466c9738d87e14670e3af7fb0`
-- Work branch created from that baseline: `agent-3/commerce-financial-security`
+- Reviewed baseline: `main` at `540a1d76c7d6714bd62fb0e9816ecc8aeae9f17f`
+- Work branch created from that baseline: `phase12/agent-3-commerce-completion`
 - Primary review areas: `Backend/commerce/models.py`, `views.py`, `payment_services.py`, `payment_views.py`, `providers/hesabpay.py`, `ledger_services.py`, `refund_services.py`, financial migrations, and payment/ledger/refund/reconciliation tests.
 - This is an initial source review, not a completed production security assessment. No production credentials, provider calls, database changes, or live financial operations were used.
 
@@ -49,8 +49,8 @@
 
 ### P2 — Evidence still required
 
-- The current main commit did not expose an associated workflow run through the available repository integration during this review. Therefore this audit does not claim that the current head's complete test suite is green.
-- Existing tests cover webhook signature rejection, amount mismatch, duplicate/conflicting events, payment/ledger rollback, ledger balance/idempotency, reconciliation mismatch, refund ownership/review, and refund provider response handling. They still need execution against the current branch and PostgreSQL CI.
+- At the initial audit stage, workflow evidence was not yet available. Subsequent Phase 12 validation on head `d1f1b775ae20cc128775b66ad2f1fe552b360fee` completed successfully: backend test suite, Django checks, PostgreSQL migrations/integration suite, frontend typecheck/lint/build, and the repository security workflows all passed.
+- These CI results validate the current branch head only; they do not replace a real HesabPay sandbox end-to-end run, provider-side webhook delivery, merchant settlement reconciliation, PostgreSQL restore drill, or independent accounting/security review.
 - A real HesabPay sandbox end-to-end run, provider-side webhook delivery, merchant settlement reconciliation, PostgreSQL restore drill, and independent accounting/security review remain external acceptance evidence.
 
 ## Change policy for the next implementation pass
@@ -72,9 +72,19 @@ The repository already contains substantial, defensive AFN/HesabPay checkout, we
 The branch now adds a narrow financial-integrity safeguard without changing frontend, DevOps, provider credentials, payment activation, or existing financial rows:
 
 - `PaymentAttempt.save()` rejects changes to the immutable purchase/payment snapshot: order, provider, idempotency key, amount in minor units, and currency.
-- Provider session ID, provider transaction ID, checkout URL, and expiry are write-once. The first verified/provider-returned value may be stored; later replacement or clearing is rejected.
+- Provider session ID, provider transaction ID, and checkout URL are write-once. Expiry remains mutable lifecycle metadata so an expired provider session can be recorded.
 - Migration `0013_payment_attempt_snapshot_guard` installs a PostgreSQL trigger enforcing the same invariants below the Django model layer, protecting against direct SQL and bulk ORM updates.
 - Regression tests cover model-level tampering, write-once provider references, PostgreSQL direct-SQL rejection, and the existing ledger mismatch detector using an intentionally corrupted legacy-row fixture.
 - No historical financial data is rewritten. The migration is forward-only in effect and has a reversible trigger removal for controlled rollback.
 
-Validation status: source and migration were reviewed, but the backend test suite and PostgreSQL CI have not yet been observed passing on this branch. Do not treat this change as production-approved until the pull-request checks complete.
+Validation status: the Phase 12 head's backend suite, Django checks, PostgreSQL migration/integration suite, frontend typecheck/lint/build, and security workflows completed successfully in GitHub Actions. These automated checks do not constitute production approval or substitute for external provider, settlement, restore, accounting, and security evidence.
+
+
+## Phase 12 follow-up — ForeignKey update alias hardening
+
+- Normalized Django model field names and attnames before evaluating `update_fields`, closing a model-layer bypass where `update_fields=["order"]` could otherwise evade the immutable `order_id` comparison on non-PostgreSQL databases.
+- Added a regression test attempting to reassign a payment attempt to a different order through the ForeignKey field name; the save must raise `ValidationError` and the persisted order association must remain unchanged.
+- The PostgreSQL trigger continues to enforce the same invariant for direct SQL and bulk updates.
+- This change touches only Agent 3 commerce model/tests/docs. No frontend, DevOps, tenancy-owned files, provider credentials, payment activation, or existing financial rows are changed.
+
+Validation on exact head `d1f1b775ae20cc128775b66ad2f1fe552b360fee`: GitHub Actions reports successful backend tests and Django checks, PostgreSQL migrations and integration tests, frontend typecheck/lint/build, and security gates. The PR still requires final integration with the latest `main` before merge; no live payment/refund activation or production-readiness claim is implied.
