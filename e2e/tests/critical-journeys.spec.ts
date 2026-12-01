@@ -58,7 +58,8 @@ test("buyer checkout fails closed without HesabPay credentials and order remains
   await expect(page.getByText("Awaiting payment", { exact: false }).first()).toBeVisible();
 });
 
-test("buyer can request refund and download an authorized digital asset", async ({ page }) => {
+test("buyer can request refund and download an authorized digital asset", async ({ page, browser }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "Mutates a shared seeded refund fixture; run once per isolated CI database.");
   await signIn(page, buyerEmail, buyerPassword);
   await page.getByRole("button", { name: "Orders", exact: true }).click();
 
@@ -77,6 +78,31 @@ test("buyer can request refund and download an authorized digital asset", async 
   await libraryCard.getByRole("button", { name: "Download" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("e2e-acceptance.txt");
+
+  const purchase = await page.evaluate(async () => {
+    const token = localStorage.getItem("trevyqo_access");
+    const headers = { Authorization: `Bearer ${token}` };
+    const ordersResponse = await fetch("http://127.0.0.1:8000/api/v1/orders/?role=buyer", { headers });
+    const orders = await ordersResponse.json();
+    const order = orders.results.find((item: { item_title: string }) => item.item_title === "E2E Paid Download");
+    const assetsResponse = await fetch(`http://127.0.0.1:8000/api/v1/orders/${order.id}/assets/`, { headers });
+    const assets = await assetsResponse.json();
+    return { orderId: order.id, assetId: assets[0].id };
+  });
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await register(outsiderPage, `download-outsider-${Date.now()}@example.test`, "Unrelated Download User");
+  const denied = await outsiderPage.evaluate(async ({ orderId, assetId }) => {
+    const token = localStorage.getItem("trevyqo_access");
+    const response = await fetch(
+      `http://127.0.0.1:8000/api/v1/orders/${orderId}/assets/${assetId}/download/`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    return response.status;
+  }, purchase);
+  expect(denied).toBe(404);
+  await outsiderContext.close();
 });
 
 test("seller can manage received orders and submit a product draft for review", async ({ page }) => {
