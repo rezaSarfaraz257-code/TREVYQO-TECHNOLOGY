@@ -63,6 +63,8 @@ def transition_subscription(
         raise ValidationError({"status": "Unsupported subscription status."})
     if source not in SubscriptionEvent.Source.values:
         raise ValidationError({"source": "Unsupported event source."})
+    if not isinstance(event_type, str) or not event_type.strip() or len(event_type) > 64:
+        raise ValidationError({"event_type": "Must be a non-empty string up to 64 characters."})
     if idempotency_key is not None and (
         not isinstance(idempotency_key, str) or not idempotency_key.strip()
         or len(idempotency_key) > 160
@@ -85,8 +87,14 @@ def transition_subscription(
             organization=organization, idempotency_key=idempotency_key
         ).first()
         if existing:
-            if existing.subscription_id != subscription.pk or existing.event_type != event_type:
-                raise ValidationError({"idempotency_key": "Key was already used for a different event."})
+            requested_plan_id = new_plan.pk if new_plan is not None else subscription.plan_id
+            if (
+                existing.subscription_id != subscription.pk
+                or existing.event_type != event_type
+                or existing.to_status != new_status
+                or (new_plan is not None and existing.to_plan_id != requested_plan_id)
+            ):
+                raise ValidationError({"idempotency_key": "Key was already used for a different event payload."})
             return existing
 
     old_status = subscription.status
@@ -113,7 +121,6 @@ def transition_subscription(
         subscription.current_period_end = current_period_end
         changed_fields.append("current_period_end")
     if changed_fields:
-        changed_fields.append("updated_at") if hasattr(subscription, "updated_at") else None
         subscription.save(update_fields=changed_fields)
 
     event = SubscriptionEvent.objects.create(
