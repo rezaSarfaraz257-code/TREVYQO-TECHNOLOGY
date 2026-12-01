@@ -55,6 +55,7 @@ The tenancy API contract is also maintained as OpenAPI 3.1 in `Backend/tenancy/o
 - `GET /api/v1/plans/`: authenticated, read-only catalog of active plans. Prices are integer minor units and currency is explicit.
 - `GET /api/v1/organizations/<organization_id>/subscription/`: Owner/Admin only. Returns plan code/name, lifecycle status, period end, and creation time. Provider customer/subscription identifiers are never serialized.
 - `GET /api/v1/organizations/<organization_id>/subscription/events/`: Owner/Admin only, paginated lifecycle history. Provider metadata and idempotency keys are not exposed.
+- `GET /api/v1/organizations/<organization_id>/audit-events/`: Owner/Admin only, paginated organization audit history. Members and non-members cannot enumerate privileged events.
 
 Subscription lifecycle state is changed only through the internal `transition_subscription` domain service. It locks the organization and subscription rows, validates the state transition, requires a future billing-period end for Active/Trialing, applies optional active-plan changes, and appends an immutable SubscriptionEvent plus organization AuditEvent in one transaction. Idempotency keys are unique per organization and cannot be reused for a different event. Canceled and Expired subscriptions are terminal in this lifecycle model; reactivation requires a separately reviewed replacement-subscription workflow.
 
