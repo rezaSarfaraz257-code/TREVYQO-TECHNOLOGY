@@ -3,7 +3,8 @@ from django.core.files.base import ContentFile
 from django.utils import timezone
 
 from api.models import Category, Listing, SellerProfile
-from commerce.models import DigitalAsset, Order
+from commerce.models import DigitalAsset, Order, PaymentAttempt
+from commerce.ledger_services import post_hesabpay_order_payment
 
 User = get_user_model()
 
@@ -38,10 +39,24 @@ paid_order, _ = Order.objects.get_or_create(buyer=buyer, idempotency_key="e2e-se
     "item_kind": listing.kind, "unit_price_minor_units": listing.price_minor_units,
     "quantity": 1, "currency": listing.currency, "status": Order.Status.PAID,
 })
+payment_attempt, _ = PaymentAttempt.objects.get_or_create(
+    order=paid_order,
+    idempotency_key="e2e-seed-paid-attempt",
+    defaults={
+        "provider": PaymentAttempt.Provider.HESABPAY,
+        "status": PaymentAttempt.Status.SUCCEEDED,
+        "amount_minor_units": paid_order.total_minor_units,
+        "currency": paid_order.currency,
+        "provider_session_id": "e2e-paid-session",
+        "provider_transaction_id": "e2e-paid-provider-transaction",
+    },
+)
+post_hesabpay_order_payment(paid_order, payment_attempt)
+
 if not DigitalAsset.objects.filter(listing=listing, original_filename="e2e-acceptance.txt").exists():
     DigitalAsset.objects.create(
         listing=listing, uploaded_by=seller,
         file=ContentFile(b"TREVYQO isolated E2E digital delivery fixture.\n", name="e2e-acceptance.txt"),
         original_filename="e2e-acceptance.txt", size_bytes=48, scan_status=DigitalAsset.ScanStatus.READY,
     )
-print("Created disposable E2E seller, buyer, listing, pending/paid orders and ready digital asset.")
+print("Created disposable E2E seller, buyer, listing, pending order, synthetic paid ledger fixture and ready digital asset. No provider transaction was performed.")
