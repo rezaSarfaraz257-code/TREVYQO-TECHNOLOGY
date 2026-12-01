@@ -5,7 +5,15 @@ from django.utils import timezone
 from .models import AuditEvent, Organization, Subscription, SubscriptionEvent
 
 
-SENSITIVE_METADATA_KEY_PARTS = ("secret", "token", "password", "credential", "api_key", "signature", "email", "phone")
+ALLOWED_EVENT_METADATA_KEYS = {
+    "provider_event_type",
+    "reason_code",
+    "period_start",
+    "period_end",
+    "billing_cycle",
+    "attempt_number",
+    "source_reference_hash",
+}
 
 
 def _validate_event_metadata(metadata):
@@ -19,9 +27,9 @@ def _validate_event_metadata(metadata):
             not isinstance(key, str)
             or not key.strip()
             or len(key) > 64
-            or any(part in key.lower() for part in SENSITIVE_METADATA_KEY_PARTS)
+            or key not in ALLOWED_EVENT_METADATA_KEYS
         ):
-            raise ValidationError({"metadata": "Metadata contains an invalid or sensitive key."})
+            raise ValidationError({"metadata": "Metadata contains an unsupported key."})
         if isinstance(value, (dict, list)) or not (
             value is None or isinstance(value, (str, int, float, bool))
         ):
