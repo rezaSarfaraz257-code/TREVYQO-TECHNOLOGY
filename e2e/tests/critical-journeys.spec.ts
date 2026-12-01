@@ -214,3 +214,34 @@ test("API exposes baseline security headers and enforces the configured CORS ori
   });
   expect(blocked).toBe(true);
 });
+
+
+test("records browser navigation, asset transfer, and API latency baselines", async ({ page }, testInfo) => {
+  const started = Date.now();
+  await page.goto("/");
+  const apiStart = Date.now();
+  const apiResponse = await page.request.get("http://127.0.0.1:8000/api/v1/health/");
+  const apiLatencyMs = Date.now() - apiStart;
+  expect(apiResponse.status()).toBe(200);
+
+  const navigation = await page.evaluate(() => {
+    const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    const scripts = resources.filter((item) => item.initiatorType === "script");
+    const styles = resources.filter((item) => item.initiatorType === "css" || /\\.css(?:\\?|$)/.test(item.name));
+    return {
+      responseStartMs: Math.round(entry.responseStart - entry.startTime),
+      domContentLoadedMs: Math.round(entry.domContentLoadedEventEnd - entry.startTime),
+      loadEventMs: Math.round(entry.loadEventEnd - entry.startTime),
+      scriptTransferBytes: scripts.reduce((sum, item) => sum + item.transferSize, 0),
+      stylesheetTransferBytes: styles.reduce((sum, item) => sum + item.transferSize, 0),
+    };
+  });
+  const metrics = { measuredAt: new Date().toISOString(), project: testInfo.project.name, apiLatencyMs, browserNavigation: navigation, totalElapsedMs: Date.now() - started };
+  await testInfo.attach("browser-performance-baseline.json", {
+    body: Buffer.from(JSON.stringify(metrics, null, 2)),
+    contentType: "application/json",
+  });
+  console.log("QA_PERFORMANCE_BASELINE", JSON.stringify(metrics));
+  expect(navigation.loadEventMs).toBeLessThan(15_000);
+});
