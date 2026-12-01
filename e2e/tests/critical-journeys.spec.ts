@@ -126,6 +126,24 @@ test("seller can manage received orders and submit a product draft for review", 
   await expect(draft.getByRole("button", { name: "Submit for review" })).toBeEnabled();
   await draft.getByRole("button", { name: "Submit for review" }).click();
   await expect(draft).toContainText("pending review");
+
+  const unsafeTitle = `Rejected upload fixture ${crypto.randomUUID().slice(0, 6)}`;
+  await page.getByLabel("Title", { exact: true }).fill(unsafeTitle);
+  await page.getByLabel("Short summary", { exact: true }).fill("Disposable file validation test.");
+  await page.getByLabel("Description", { exact: true }).fill("The backend must reject executable file extensions before storage.");
+  await page.getByLabel("Offer type").selectOption("digital_product");
+  await page.getByLabel("Currency").selectOption("AFN");
+  await page.getByLabel("Price in minor units").fill("1000");
+  await page.getByLabel("Category").selectOption({ label: "E2E Acceptance" });
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText(`Draft created: ${unsafeTitle}`, { exact: false })).toBeVisible();
+  const unsafeDraft = page.locator("article").filter({ hasText: unsafeTitle });
+  await unsafeDraft.locator('input[type="file"]').setInputFiles({
+    name: "unexpected-executable.exe",
+    mimeType: "application/octet-stream",
+    buffer: Buffer.from("MZ-disposable-test-payload"),
+  });
+  await expect(page.getByRole("alert")).toContainText("This file type is not allowed for digital delivery.");
 });
 
 test("organization owner creates a workspace and unrelated tenant is denied membership access", async ({ browser, page }, testInfo) => {
