@@ -37,7 +37,7 @@ No unresolved P0/P1 financial-integrity, tenant-isolation, security, or recovery
 
 1. Unit/domain: validators, state machines, signatures, idempotency, ledger math, permission predicates.
 2. API/integration: Django APIClient; PostgreSQL 16 CI service for constraints, locking, migrations, transactions.
-3. Browser: Playwright against a disposable environment and unique users. Never production data.
+3. Browser: Playwright against a disposable PostgreSQL 16 environment and unique users. The current suite exercises registration/login, marketplace detail, checkout safe-failure, order state, refund request against a synthetic balanced ledger, authorized download and cross-user denial, seller order management/draft moderation, organization/workspace creation, tenant IDOR, API security headers/CORS, axe, mobile overflow, and browser/API timing evidence. Never production data.
 4. Security: dependency and secret scans, tenant IDOR, CSRF/CORS, upload validation, throttling, sensitive output, headers, container scan where Docker targets exist.
 5. Performance/accessibility: production bundle size, Lighthouse mobile/desktop, LCP/INP/CLS, API p50/p95, query count/plans, axe WCAG 2.2 AA and manual keyboard.
 6. Operations: backup/restore drill, health/readiness, deployment smoke, rollback/runbook.
