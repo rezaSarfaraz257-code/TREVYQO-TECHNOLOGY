@@ -50,6 +50,8 @@ Cross-tenant organization identifiers are not treated as proof of access. Non-me
 
 ### Plans and subscription visibility
 
+The tenancy API contract is also maintained as OpenAPI 3.1 in `Backend/tenancy/openapi.yaml`.
+
 - `GET /api/v1/plans/`: authenticated, read-only catalog of active plans. Prices are integer minor units and currency is explicit.
 - `GET /api/v1/organizations/<organization_id>/subscription/`: Owner/Admin only. Returns plan code/name, lifecycle status, period end, and creation time. Provider customer/subscription identifiers are never serialized.
 - `GET /api/v1/organizations/<organization_id>/subscription/events/`: Owner/Admin only, paginated lifecycle history. Provider metadata and idempotency keys are not exposed.
