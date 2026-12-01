@@ -5,6 +5,33 @@ from django.utils import timezone
 from .models import AuditEvent, Organization, Subscription, SubscriptionEvent
 
 
+SENSITIVE_METADATA_KEY_PARTS = ("secret", "token", "password", "credential", "api_key", "signature", "email", "phone")
+
+
+def _validate_event_metadata(metadata):
+    if metadata is None:
+        return {}
+    if not isinstance(metadata, dict) or len(metadata) > 20:
+        raise ValidationError({"metadata": "Must be an object with at most 20 entries."})
+    sanitized = {}
+    for key, value in metadata.items():
+        if (
+            not isinstance(key, str)
+            or not key.strip()
+            or len(key) > 64
+            or any(part in key.lower() for part in SENSITIVE_METADATA_KEY_PARTS)
+        ):
+            raise ValidationError({"metadata": "Metadata contains an invalid or sensitive key."})
+        if isinstance(value, (dict, list)) or not (
+            value is None or isinstance(value, (str, int, float, bool))
+        ):
+            raise ValidationError({"metadata": "Values must be scalar JSON values."})
+        if isinstance(value, str) and len(value) > 256:
+            raise ValidationError({"metadata": "String metadata values cannot exceed 256 characters."})
+        sanitized[key] = value
+    return sanitized
+
+
 ALLOWED_TRANSITIONS = {
     Subscription.Status.INCOMPLETE: {
         Subscription.Status.TRIALING,
@@ -70,8 +97,7 @@ def transition_subscription(
         or len(idempotency_key) > 160
     ):
         raise ValidationError({"idempotency_key": "Must be a non-empty string up to 160 characters."})
-    if metadata is not None and not isinstance(metadata, dict):
-        raise ValidationError({"metadata": "Must be an object."})
+    safe_metadata = _validate_event_metadata(metadata)
 
     organization = Organization.objects.select_for_update().filter(pk=organization_id).first()
     if organization is None:
@@ -134,7 +160,7 @@ def transition_subscription(
         from_plan=old_plan,
         to_plan=subscription.plan,
         idempotency_key=idempotency_key or None,
-        metadata=metadata or {},
+        metadata=safe_metadata,
     )
     AuditEvent.objects.create(
         organization=organization,
