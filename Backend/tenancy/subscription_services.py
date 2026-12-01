@@ -1,0 +1,148 @@
+from datetime import timedelta
+
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from .models import AuditEvent, Organization, Subscription, SubscriptionEvent
+
+
+ALLOWED_TRANSITIONS = {
+    Subscription.Status.INCOMPLETE: {
+        Subscription.Status.TRIALING,
+        Subscription.Status.ACTIVE,
+        Subscription.Status.CANCELED,
+    },
+    Subscription.Status.TRIALING: {
+        Subscription.Status.ACTIVE,
+        Subscription.Status.PAST_DUE,
+        Subscription.Status.CANCELED,
+        Subscription.Status.SUSPENDED,
+        Subscription.Status.EXPIRED,
+    },
+    Subscription.Status.ACTIVE: {
+        Subscription.Status.PAST_DUE,
+        Subscription.Status.CANCELED,
+        Subscription.Status.SUSPENDED,
+        Subscription.Status.EXPIRED,
+    },
+    Subscription.Status.PAST_DUE: {
+        Subscription.Status.ACTIVE,
+        Subscription.Status.CANCELED,
+        Subscription.Status.SUSPENDED,
+        Subscription.Status.EXPIRED,
+    },
+    Subscription.Status.SUSPENDED: {
+        Subscription.Status.ACTIVE,
+        Subscription.Status.CANCELED,
+        Subscription.Status.EXPIRED,
+    },
+    Subscription.Status.CANCELED: set(),
+    Subscription.Status.EXPIRED: set(),
+}
+
+
+@transaction.atomic
+def transition_subscription(
+    *,
+    organization_id,
+    new_status,
+    actor=None,
+    source=SubscriptionEvent.Source.SYSTEM,
+    new_plan=None,
+    current_period_end=None,
+    event_type="subscription.status_changed",
+    idempotency_key=None,
+    metadata=None,
+):
+    """Apply a validated lifecycle transition and append immutable evidence.
+
+    This is an internal domain service, not a payment API. Provider-originated
+    calls must happen only after signature and event authenticity verification.
+    It never treats a browser callback or an event row as proof of payment.
+    """
+    if new_status not in Subscription.Status.values:
+        raise ValidationError({"status": "Unsupported subscription status."})
+    if source not in SubscriptionEvent.Source.values:
+        raise ValidationError({"source": "Unsupported event source."})
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or not idempotency_key.strip()
+        or len(idempotency_key) > 160
+    ):
+        raise ValidationError({"idempotency_key": "Must be a non-empty string up to 160 characters."})
+    if metadata is not None and not isinstance(metadata, dict):
+        raise ValidationError({"metadata": "Must be an object."})
+
+    organization = Organization.objects.select_for_update().filter(pk=organization_id).first()
+    if organization is None:
+        raise ValidationError({"organization": "Organization does not exist."})
+    subscription = Subscription.objects.select_for_update().select_related("plan").filter(
+        organization=organization
+    ).first()
+    if subscription is None:
+        raise ValidationError({"subscription": "Organization has no subscription."})
+
+    if idempotency_key:
+        existing = SubscriptionEvent.objects.filter(
+            organization=organization, idempotency_key=idempotency_key
+        ).first()
+        if existing:
+            if existing.subscription_id != subscription.pk or existing.event_type != event_type:
+                raise ValidationError({"idempotency_key": "Key was already used for a different event."})
+            return existing
+
+    old_status = subscription.status
+    old_plan = subscription.plan
+    if new_status != old_status and new_status not in ALLOWED_TRANSITIONS.get(old_status, set()):
+        raise ValidationError({"status": f"Transition from {old_status} to {new_status} is not allowed."})
+
+    effective_period_end = current_period_end if current_period_end is not None else subscription.current_period_end
+    if new_status in {Subscription.Status.ACTIVE, Subscription.Status.TRIALING}:
+        if effective_period_end is None or effective_period_end <= timezone.now():
+            raise ValidationError({"current_period_end": "Active and trialing subscriptions require a future period end."})
+
+    if new_plan is not None and not new_plan.is_active:
+        raise ValidationError({"plan": "An inactive plan cannot be assigned."})
+
+    changed_fields = []
+    if new_status != old_status:
+        subscription.status = new_status
+        changed_fields.append("status")
+    if new_plan is not None and new_plan.pk != subscription.plan_id:
+        subscription.plan = new_plan
+        changed_fields.append("plan")
+    if current_period_end is not None and current_period_end != subscription.current_period_end:
+        subscription.current_period_end = current_period_end
+        changed_fields.append("current_period_end")
+    if changed_fields:
+        changed_fields.append("updated_at") if hasattr(subscription, "updated_at") else None
+        subscription.save(update_fields=changed_fields)
+
+    event = SubscriptionEvent.objects.create(
+        organization=organization,
+        subscription=subscription,
+        actor=actor if getattr(actor, "is_authenticated", False) else None,
+        event_type=event_type,
+        source=source,
+        from_status=old_status,
+        to_status=subscription.status,
+        from_plan=old_plan,
+        to_plan=subscription.plan,
+        idempotency_key=idempotency_key or None,
+        metadata=metadata or {},
+    )
+    AuditEvent.objects.create(
+        organization=organization,
+        actor=actor if getattr(actor, "is_authenticated", False) else None,
+        action="subscription.lifecycle_changed",
+        target_type="subscription",
+        target_id=str(subscription.pk),
+        metadata={
+            "event_id": event.pk,
+            "from_status": old_status,
+            "to_status": subscription.status,
+            "from_plan_id": old_plan.pk,
+            "to_plan_id": subscription.plan_id,
+        },
+    )
+    return event
