@@ -48,6 +48,18 @@ Cross-tenant organization identifiers are not treated as proof of access. Non-me
 - Successful role changes and removals append an immutable application-level audit event in the same transaction.
 - Owner transfer is deliberately not exposed yet; it requires a dedicated transfer workflow with re-authentication and explicit acceptance.
 
+### Plans and subscription visibility
+
+- `GET /api/v1/plans/`: authenticated, read-only catalog of active plans. Prices are integer minor units and currency is explicit.
+- `GET /api/v1/organizations/<organization_id>/subscription/`: Owner/Admin only. Returns plan code/name, lifecycle status, period end, and creation time. Provider customer/subscription identifiers are never serialized.
+- `GET /api/v1/organizations/<organization_id>/subscription/events/`: Owner/Admin only, paginated lifecycle history. Provider metadata and idempotency keys are not exposed.
+
+Subscription lifecycle state is changed only through the internal `transition_subscription` domain service. It locks the organization and subscription rows, validates the state transition, requires a future billing-period end for Active/Trialing, applies optional active-plan changes, and appends an immutable SubscriptionEvent plus organization AuditEvent in one transaction. Idempotency keys are unique per organization and cannot be reused for a different event. Canceled and Expired subscriptions are terminal in this lifecycle model; reactivation requires a separately reviewed replacement-subscription workflow.
+
+The supported states are Incomplete, Trialing, Active, Past due, Suspended, Canceled, and Expired. Only Active/Trialing with a future period end and an active plan can grant entitlements. Past-due grace periods, automatic renewal, proration, tax, invoice collection, payment-provider webhooks, and metered usage collection are not implemented. The `provider` event source is an internal trust boundary: integrations must verify provider signatures and event authenticity before calling the service. A lifecycle event is not evidence of a successful payment. No billing provider is connected and no payment success is fabricated.
+
+Subscription event history is append-only at the application model/queryset layer and is not a tamper-proof external archive. Billing records are not represented until an authoritative provider integration and accounting contract exist.
+
 ## Pagination and errors
 
 The API uses the project's existing DRF page-number pagination contract (default page size 12). Keep the global pagination behavior stable for existing marketplace endpoints. Validation errors use DRF's standard field-error response; authorization failures use standard 401/403/404 semantics.
