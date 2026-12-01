@@ -12,16 +12,32 @@ export default defineConfig({
     ? [["github"], ["html", { outputFolder: "playwright-report", open: "never" }], ["junit", { outputFile: "test-results/junit.xml" }]]
     : [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   outputDir: "test-results",
-  use: { baseURL, trace: "retain-on-failure", screenshot: "only-on-failure", video: "retain-on-failure", actionTimeout: 10000, navigationTimeout: 30000 },
+  use: {
+    baseURL,
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    video: "retain-on-failure",
+    actionTimeout: 10_000,
+    navigationTimeout: 30_000,
+  },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } }
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
   ],
-  webServer: process.env.E2E_BASE_URL ? undefined : {
-    command: "npm run preview -- --host 127.0.0.1",
-    cwd: "../Frontend",
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120000
-  }
+  webServer: [
+    {
+      command: "python manage.py runserver 127.0.0.1:8000 --noreload",
+      cwd: "../Backend",
+      url: "http://127.0.0.1:8000/api/v1/health/live/",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+    {
+      command: "npm run preview -- --host 127.0.0.1 --port 4173 --strictPort",
+      cwd: "../Frontend",
+      url: baseURL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });
