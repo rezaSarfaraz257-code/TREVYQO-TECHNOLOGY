@@ -76,11 +76,13 @@ class Subscription(models.Model):
         ACTIVE = "active", "Active"
         PAST_DUE = "past_due", "Past due"
         CANCELED = "canceled", "Canceled"
+        SUSPENDED = "suspended", "Suspended"
+        EXPIRED = "expired", "Expired"
         INCOMPLETE = "incomplete", "Incomplete"
 
     organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="subscription")
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.INCOMPLETE)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.INCOMPLETE)
     billing_provider = models.CharField(max_length=40, default="manual")
     provider_customer_id = models.CharField(max_length=160, blank=True)
     provider_subscription_id = models.CharField(max_length=160, blank=True)
@@ -89,7 +91,7 @@ class Subscription(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(status__in=["trialing", "active", "past_due", "canceled", "incomplete"]), name="subscription_status_valid"),
+            models.CheckConstraint(condition=models.Q(status__in=["trialing", "active", "past_due", "canceled", "suspended", "expired", "incomplete"]), name="subscription_status_valid"),
         ]
 
     def __str__(self):
