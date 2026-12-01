@@ -166,6 +166,22 @@ class SubscriptionLifecycleTests(TestCase):
                 event_type="provider.invoice_paid",
             )
 
+
+    def test_idempotency_key_rejects_a_different_transition_payload(self):
+        transition_subscription(
+            organization_id=self.organization.pk,
+            new_status=Subscription.Status.CANCELED,
+            idempotency_key="payload-key",
+            event_type="provider.subscription_updated",
+        )
+        with self.assertRaises(ValidationError):
+            transition_subscription(
+                organization_id=self.organization.pk,
+                new_status=Subscription.Status.INCOMPLETE,
+                idempotency_key="payload-key",
+                event_type="provider.subscription_updated",
+            )
+
     def test_inactive_plan_cannot_be_assigned(self):
         with self.assertRaises(ValidationError):
             transition_subscription(
