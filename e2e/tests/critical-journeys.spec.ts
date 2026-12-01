@@ -185,3 +185,32 @@ test("public app does not overflow a narrow mobile viewport", async ({ page }) =
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   expect(overflow).toBe(false);
 });
+
+
+test("API exposes baseline security headers and enforces the configured CORS origin", async ({ page }) => {
+  await page.goto("/");
+  const response = await page.request.get("http://127.0.0.1:8000/api/v1/health/");
+  expect(response.status()).toBe(200);
+  const headers = response.headers();
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  expect(headers["content-security-policy"]).toContain("default-src 'none'");
+
+  const allowedOriginStatus = await page.evaluate(async () => {
+    const result = await fetch("http://127.0.0.1:8000/api/v1/health/");
+    return result.status;
+  });
+  expect(allowedOriginStatus).toBe(200);
+
+  await page.goto("data:text/html,<html><body>opaque-origin</body></html>");
+  const blocked = await page.evaluate(async () => {
+    try {
+      await fetch("http://127.0.0.1:8000/api/v1/health/");
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  expect(blocked).toBe(true);
+});
