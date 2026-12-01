@@ -1,0 +1,161 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const sellerEmail = process.env.E2E_SELLER_EMAIL ?? "seller.e2e@example.test";
+const sellerPassword = process.env.E2E_SELLER_PASSWORD ?? "TrevYqo-E2E-Seller-Password-91!";
+const buyerEmail = process.env.E2E_BUYER_EMAIL ?? "buyer.e2e@example.test";
+const buyerPassword = process.env.E2E_BUYER_PASSWORD ?? "TrevYqo-E2E-Buyer-Password-91!";
+const productTitle = "E2E Acceptance Product";
+
+function uniqueEmail(workerIndex: number) {
+  return `qa-${Date.now()}-${workerIndex}-${crypto.randomUUID().slice(0, 8)}@example.test`;
+}
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+async function register(page: Page, email: string, name: string) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: /Create an account/ }).click();
+  await page.getByLabel("Display name").fill(name);
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password").fill(`TrevYqo-${crypto.randomUUID()}-Aa9!`);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+test("public marketplace renders a published listing and opens its detail", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Explore the marketplace" })).toBeVisible();
+  await expect(page.getByRole("button", { name: `View ${productTitle}` })).toBeVisible();
+  await page.getByRole("button", { name: `View ${productTitle}` }).click();
+  await expect(page.getByRole("heading", { name: productTitle })).toBeVisible();
+  await expect(page.getByText("Payment is confirmed by the provider webhook", { exact: false })).toBeVisible();
+});
+
+test("buyer checkout fails closed without HesabPay credentials and order remains unpaid", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: `View ${productTitle}` }).click();
+  await page.getByRole("button", { name: "Sign in to purchase" }).click();
+  await page.getByRole("button", { name: /Create an account/ }).click();
+  await page.getByLabel("Display name").fill("E2E Browser Buyer");
+  await page.getByLabel("Email address").fill(uniqueEmail(0));
+  await page.getByLabel("Password").fill(`TrevYqo-${crypto.randomUUID()}-Aa9!`);
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue to secure checkout" }).click();
+  await expect(page.getByRole("alert")).toContainText("HesabPay merchant credentials are not configured.");
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
+  await expect(page.getByText(productTitle, { exact: false })).toBeVisible();
+  await expect(page.getByText("Awaiting payment", { exact: false }).first()).toBeVisible();
+});
+
+test("buyer can request refund and download an authorized digital asset", async ({ page }) => {
+  await signIn(page, buyerEmail, buyerPassword);
+  await page.getByRole("button", { name: "Orders", exact: true }).click();
+
+  const paidOrder = page.locator("article").filter({ hasText: "E2E Paid Download" });
+  await expect(paidOrder).toBeVisible();
+  await paidOrder.getByLabel("Reason for refund").fill("The test fixture refund request is for acceptance verification.");
+  await paidOrder.getByRole("button", { name: "Submit refund request" }).click();
+  await expect(paidOrder).toContainText("Refund request: requested");
+  await expect(paidOrder).toContainText("No money has been returned");
+
+  await page.getByRole("button", { name: "My library", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "My library" })).toBeVisible();
+  const libraryCard = page.locator("article").filter({ hasText: "E2E Paid Download" });
+  await expect(libraryCard.getByRole("button", { name: "Download" })).toBeEnabled();
+  const download = page.waitForEvent("download");
+  await libraryCard.getByRole("button", { name: "Download" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("e2e-acceptance.txt");
+});
+
+test("seller can manage received orders and submit a product draft for review", async ({ page }) => {
+  await signIn(page, sellerEmail, sellerPassword);
+  await page.getByRole("button", { name: "Seller studio", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Seller studio" })).toBeVisible();
+  await expect(page.getByText("Orders received")).toBeVisible();
+  await expect(page.getByText("E2E Pending Order", { exact: false })).toBeVisible();
+
+  const title = `Browser-created product ${crypto.randomUUID().slice(0, 6)}`;
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByLabel("Short summary", { exact: true }).fill("A browser-created draft for QA acceptance.");
+  await page.getByLabel("Description", { exact: true }).fill("This product draft is created by a real browser test in a disposable database.");
+  await page.getByLabel("Offer type").selectOption("digital_product");
+  await page.getByLabel("Currency").selectOption("AFN");
+  await page.getByLabel("Price in minor units").fill("15000");
+  await page.getByLabel("Category").selectOption({ label: "E2E Acceptance" });
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page.getByText(`Draft created: ${title}`, { exact: false })).toBeVisible();
+  const draft = page.locator("article").filter({ hasText: title });
+  await expect(draft.getByRole("button", { name: "Submit for review" })).toBeEnabled();
+  await draft.getByRole("button", { name: "Submit for review" }).click();
+  await expect(draft).toContainText("pending review");
+});
+
+test("organization owner creates a workspace and unrelated tenant is denied membership access", async ({ browser, page }, testInfo) => {
+  const ownerEmail = uniqueEmail(testInfo.workerIndex);
+  await register(page, ownerEmail, "E2E Organization Owner");
+  await page.getByRole("button", { name: "Organizations", exact: true }).click();
+  await page.getByLabel("Organization name").fill("E2E Tenant Boundary");
+  await page.getByLabel("URL slug").fill(`e2e-tenant-${crypto.randomUUID().slice(0, 6)}`);
+  await page.getByRole("button", { name: "Create organization" }).click();
+
+  const organizationSwitcher = page.locator("#organization-switcher");
+  await expect(organizationSwitcher).toBeVisible();
+  const organizationId = await organizationSwitcher.inputValue();
+  expect(organizationId).not.toBe("");
+
+  const workspaceName = "Isolated QA Workspace";
+  await page.getByLabel("Workspace name").fill(workspaceName);
+  await page.getByLabel("URL slug").fill("isolated-qa-workspace");
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(page.getByRole("heading", { name: workspaceName })).toBeVisible();
+
+  const outsiderContext = await browser.newContext();
+  const outsiderPage = await outsiderContext.newPage();
+  await register(outsiderPage, uniqueEmail(testInfo.workerIndex + 100), "Unrelated Tenant User");
+  const status = await outsiderPage.evaluate(async (id) => {
+    const token = localStorage.getItem("trevyqo_access");
+    const response = await fetch(`http://127.0.0.1:8000/api/v1/organizations/${id}/memberships/`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.status;
+  }, organizationId);
+  expect(status).toBe(404);
+  await outsiderContext.close();
+});
+
+test("a browser payment-success query never upgrades an unpaid server-side order", async ({ page }) => {
+  await signIn(page, buyerEmail, buyerPassword);
+  await page.goto("/?payment_status=success");
+  await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("not proof of payment");
+  const pending = page.locator("article").filter({ hasText: "E2E Pending Order" });
+  await expect(pending).toContainText("Awaiting payment");
+});
+
+test("public app has no serious or critical axe violations", async ({ page }) => {
+  await page.goto("/");
+  const result = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .analyze();
+  const blocking = result.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  expect(blocking.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+});
+
+test("public app does not overflow a narrow mobile viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  expect(overflow).toBe(false);
+});
