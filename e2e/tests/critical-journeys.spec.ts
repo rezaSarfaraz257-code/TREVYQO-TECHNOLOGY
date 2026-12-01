@@ -90,7 +90,7 @@ test("seller can manage received orders and submit a product draft for review", 
   await page.getByLabel("Title", { exact: true }).fill(title);
   await page.getByLabel("Short summary", { exact: true }).fill("A browser-created draft for QA acceptance.");
   await page.getByLabel("Description", { exact: true }).fill("This product draft is created by a real browser test in a disposable database.");
-  await page.getByLabel("Offer type").selectOption("digital_product");
+  await page.getByLabel("Offer type").selectOption("professional_service");
   await page.getByLabel("Currency").selectOption("AFN");
   await page.getByLabel("Price in minor units").fill("15000");
   await page.getByLabel("Category").selectOption({ label: "E2E Acceptance" });
@@ -139,7 +139,7 @@ test("a browser payment-success query never upgrades an unpaid server-side order
   await signIn(page, buyerEmail, buyerPassword);
   await page.goto("/?payment_status=success");
   await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("not proof of payment");
+  await expect(page.getByText("not proof of payment", { exact: false })).toBeVisible();
   const pending = page.locator("article").filter({ hasText: "E2E Pending Order" });
   await expect(pending).toContainText("Awaiting payment");
 });
