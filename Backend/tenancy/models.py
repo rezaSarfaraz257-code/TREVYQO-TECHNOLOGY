@@ -76,11 +76,13 @@ class Subscription(models.Model):
         ACTIVE = "active", "Active"
         PAST_DUE = "past_due", "Past due"
         CANCELED = "canceled", "Canceled"
+        SUSPENDED = "suspended", "Suspended"
+        EXPIRED = "expired", "Expired"
         INCOMPLETE = "incomplete", "Incomplete"
 
     organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="subscription")
     plan = models.ForeignKey(Plan, on_delete=models.PROTECT, related_name="subscriptions")
-    status = models.CharField(max_length=12, choices=Status.choices, default=Status.INCOMPLETE)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.INCOMPLETE)
     billing_provider = models.CharField(max_length=40, default="manual")
     provider_customer_id = models.CharField(max_length=160, blank=True)
     provider_subscription_id = models.CharField(max_length=160, blank=True)
@@ -89,11 +91,76 @@ class Subscription(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(status__in=["trialing", "active", "past_due", "canceled", "incomplete"]), name="subscription_status_valid"),
+            models.CheckConstraint(condition=models.Q(status__in=["trialing", "active", "past_due", "canceled", "suspended", "expired", "incomplete"]), name="subscription_status_valid"),
         ]
 
     def __str__(self):
         return f"{self.organization.slug}:{self.plan.code}:{self.status}"
+
+
+class ImmutableSubscriptionEventQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Subscription events are append-only.")
+
+    def delete(self):
+        raise ValidationError("Subscription events are append-only.")
+
+
+class SubscriptionEvent(models.Model):
+    """Immutable lifecycle evidence; it never represents a payment by itself."""
+
+    class Source(models.TextChoices):
+        SYSTEM = "system", "System"
+        PROVIDER = "provider", "Verified provider"
+        ADMIN = "admin", "Administrator"
+
+    objects = models.Manager.from_queryset(ImmutableSubscriptionEventQuerySet)()
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="subscription_events"
+    )
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.CASCADE, related_name="events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="subscription_events",
+    )
+    event_type = models.CharField(max_length=64)
+    source = models.CharField(max_length=12, choices=Source.choices, default=Source.SYSTEM)
+    from_status = models.CharField(max_length=16, blank=True)
+    to_status = models.CharField(max_length=16, blank=True)
+    from_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="subscription_events_from"
+    )
+    to_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="subscription_events_to"
+    )
+    idempotency_key = models.CharField(max_length=160, null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["organization", "-created_at"], name="sub_event_org_created_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="uniq_org_subscription_event_key",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Subscription events are immutable.")
+        if self.subscription_id and self.organization_id != self.subscription.organization_id:
+            raise ValidationError("Subscription event organization mismatch.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Subscription events cannot be deleted.")
 
 
 class ImmutableAuditEventQuerySet(models.QuerySet):
