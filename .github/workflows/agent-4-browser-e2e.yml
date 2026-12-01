@@ -16,14 +16,53 @@ concurrency:
 
 jobs:
   browser-e2e:
-    name: Playwright Chromium and axe baseline
+    name: Playwright Chromium and axe critical journeys
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trevyqo_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trevyqo_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_DEBUG: "true"
+      DJANGO_SECRET_KEY: "qa-only-ephemeral-secret-not-for-production"
+      DJANGO_ALLOWED_HOSTS: "127.0.0.1,localhost"
+      DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:5432/trevyqo_e2e"
+      CORS_ALLOWED_ORIGINS: "http://127.0.0.1:4173"
+      PRIVATE_ASSET_STORAGE_BACKEND: "filesystem"
+      PRIVATE_MEDIA_ROOT: ${{ runner.temp }}/trevyqo-e2e-private-media
+      VITE_API_BASE_URL: "http://127.0.0.1:8000/api/v1"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Install backend dependencies
+        working-directory: Backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Apply migrations to disposable PostgreSQL
+        working-directory: Backend
+        run: python manage.py migrate --noinput
+      - name: Seed isolated browser-test fixtures
+        working-directory: Backend
+        run: |
+          mkdir -p "$PRIVATE_MEDIA_ROOT"
+          python manage.py shell < ../scripts/qa/seed_e2e_data.py
       - name: Install frontend dependencies
         working-directory: Frontend
         run: npm install --no-audit --no-fund
@@ -33,11 +72,16 @@ jobs:
       - name: Install E2E dependencies
         working-directory: e2e
         run: npm install --no-audit --no-fund
-      - name: Install browser
+      - name: Install Chromium and operating-system dependencies
         working-directory: e2e
         run: npx playwright install --with-deps chromium
-      - name: Run browser smoke and axe checks
+      - name: Run browser journeys and axe checks
         working-directory: e2e
+        env:
+          E2E_SELLER_EMAIL: "seller.e2e@example.test"
+          E2E_SELLER_PASSWORD: "TrevYqo-E2E-Seller-Password-91!"
+          E2E_BUYER_EMAIL: "buyer.e2e@example.test"
+          E2E_BUYER_PASSWORD: "TrevYqo-E2E-Buyer-Password-91!"
         run: npm test
       - name: Upload browser evidence
         if: always()
