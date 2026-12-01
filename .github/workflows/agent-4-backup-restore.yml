@@ -2,7 +2,7 @@ name: Agent 4 PostgreSQL backup restore drill
 
 on:
   push:
-    branches: ["agent-4/**", "phase12/**", "completion/**"]
+    branches: ["agent-4/**", "phase12/**"]
     paths:
       - "scripts/qa/backup_postgres_encrypted.sh"
       - "scripts/qa/restore_postgres_isolated.sh"
