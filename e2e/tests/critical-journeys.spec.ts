@@ -170,7 +170,7 @@ test("organization owner creates a workspace and unrelated tenant is denied memb
   await page.getByPlaceholder("Optional; generated when empty").fill(`e2e-tenant-${crypto.randomUUID().slice(0, 6)}`);
   await page.getByRole("button", { name: "Create organization" }).click();
 
-  const organizationSwitcher = page.locator("#organization-switcher");
+  const organizationSwitcher = page.getByRole("combobox", { name: "Active organization" });
   await expect(organizationSwitcher).toBeVisible();
   const organizationId = await organizationSwitcher.inputValue();
   expect(organizationId).not.toBe("");
@@ -184,9 +184,10 @@ test("organization owner creates a workspace and unrelated tenant is denied memb
   await page.getByPlaceholder("Your team or company").fill("E2E Secondary Organization");
   await page.getByPlaceholder("Optional; generated when empty").fill(`e2e-secondary-${crypto.randomUUID().slice(0, 6)}`);
   await page.getByRole("button", { name: "Create organization" }).click();
-  const secondaryOrganizationId = await organizationSwitcher.inputValue();
-  expect(secondaryOrganizationId).not.toBe(organizationId);
-  await organizationSwitcher.selectOption(organizationId);
+  await expect(organizationSwitcher.locator("option")).toHaveCount(2);
+  await organizationSwitcher.selectOption({ label: "E2E Secondary Organization · owner" });
+  await expect(page.getByRole("heading", { name: "E2E Secondary Organization workspaces" })).toBeVisible();
+  await organizationSwitcher.selectOption({ label: "E2E Tenant Boundary · owner" });
   await expect(page.getByRole("heading", { name: workspaceName })).toBeVisible();
 
   const outsiderContext = await browser.newContext();
@@ -209,7 +210,7 @@ test("a browser payment-success query never upgrades an unpaid server-side order
   await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
   await expect(page.getByText("not proof of payment", { exact: false }).first()).toBeVisible();
   const pending = page.locator("article").filter({ hasText: "E2E Pending Order" });
-  await expect(pending).toContainText("Awaiting payment");
+  await expect(pending).toContainText("awaiting payment");
 });
 
 test("public app has no serious or critical axe violations", async ({ page }) => {
