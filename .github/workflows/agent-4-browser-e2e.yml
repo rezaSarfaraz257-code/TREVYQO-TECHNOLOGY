@@ -17,7 +17,7 @@ concurrency:
 jobs:
   browser-e2e:
     name: Playwright Chromium and axe baseline
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
