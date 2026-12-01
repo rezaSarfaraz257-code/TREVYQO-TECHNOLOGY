@@ -228,7 +228,7 @@ test("records browser navigation, asset transfer, and API latency baselines", as
     const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
     const resources = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
     const scripts = resources.filter((item) => item.initiatorType === "script");
-    const styles = resources.filter((item) => item.initiatorType === "css" || /\\.css(?:\\?|$)/.test(item.name));
+    const styles = resources.filter((item) => item.initiatorType === "css" || item.name.includes(".css"));
     return {
       responseStartMs: Math.round(entry.responseStart - entry.startTime),
       domContentLoadedMs: Math.round(entry.domContentLoadedEventEnd - entry.startTime),
