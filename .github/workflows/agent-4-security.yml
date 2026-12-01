@@ -2,7 +2,7 @@ name: Agent 4 security gates
 
 on:
   push:
-    branches: ["agent-4/**", "phase12/**"]
+    branches: ["agent-4/**", "phase12/**", "completion/**"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
