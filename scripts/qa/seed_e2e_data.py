@@ -5,6 +5,7 @@ from django.utils import timezone
 from api.models import Category, Listing, SellerProfile
 from commerce.models import DigitalAsset, Order, PaymentAttempt
 from commerce.ledger_services import post_hesabpay_order_payment
+from tenancy.models import Membership, Organization, Plan, Subscription, SubscriptionEvent
 
 User = get_user_model()
 
@@ -22,6 +23,43 @@ def account(email, password, display_name, approved=False):
 category, _ = Category.objects.get_or_create(slug="e2e-acceptance", defaults={"name": "E2E Acceptance", "description": "Disposable browser test category."})
 seller, seller_profile = account("seller.e2e@example.test", "TrevYqo-E2E-Seller-Password-91!", "E2E Acceptance Seller", approved=True)
 buyer, _ = account("buyer.e2e@example.test", "TrevYqo-E2E-Buyer-Password-91!", "E2E Acceptance Buyer")
+
+subscription_org, _ = Organization.objects.get_or_create(
+    slug="e2e-subscription-tenant",
+    defaults={"name": "E2E Subscription Tenant", "created_by": seller},
+)
+Membership.objects.get_or_create(
+    organization=subscription_org,
+    user=seller,
+    defaults={"role": Membership.Role.OWNER},
+)
+pro_plan, _ = Plan.objects.get_or_create(
+    code="e2e-pro",
+    defaults={
+        "name": "E2E Pro",
+        "monthly_price_minor_units": 2900,
+        "currency": "USD",
+        "entitlements": {"private_workspaces": True, "digital_products": True},
+        "is_active": True,
+    },
+)
+subscription, _ = Subscription.objects.get_or_create(
+    organization=subscription_org,
+    defaults={"plan": pro_plan, "status": Subscription.Status.ACTIVE, "billing_provider": "test-fixture"},
+)
+SubscriptionEvent.objects.get_or_create(
+    idempotency_key="e2e-subscription-activated",
+    defaults={
+        "organization": subscription_org,
+        "subscription": subscription,
+        "actor": seller,
+        "event_type": "subscription.activated",
+        "source": SubscriptionEvent.Source.SYSTEM,
+        "to_status": Subscription.Status.ACTIVE,
+        "to_plan": pro_plan,
+        "metadata": {"fixture": "disposable-e2e"},
+    },
+)
 listing, _ = Listing.objects.get_or_create(slug="e2e-acceptance-product", defaults={
     "seller": seller_profile, "category": category, "title": "E2E Acceptance Product",
     "summary": "Disposable listing for isolated browser tests.",
@@ -59,4 +97,4 @@ if not DigitalAsset.objects.filter(listing=listing, original_filename="e2e-accep
         file=ContentFile(b"TREVYQO isolated E2E digital delivery fixture.\n", name="e2e-acceptance.txt"),
         original_filename="e2e-acceptance.txt", size_bytes=48, scan_status=DigitalAsset.ScanStatus.READY,
     )
-print("Created disposable E2E seller, buyer, listing, pending order, synthetic paid ledger fixture and ready digital asset. No provider transaction was performed.")
+print("Created disposable E2E seller, buyer, listing, pending order, synthetic paid ledger fixture, subscription entitlement fixture and ready digital asset. No provider transaction was performed.")
