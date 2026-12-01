@@ -61,6 +61,9 @@ jobs:
         run: |
           mkdir -p "$PRIVATE_MEDIA_ROOT"
           python manage.py shell < ../scripts/qa/seed_e2e_data.py
+      - name: Profile PostgreSQL list endpoint query counts and N+1 risk
+        working-directory: Backend
+        run: python manage.py shell < ../scripts/qa/profile_api_queries.py
       - name: Install frontend dependencies
         working-directory: Frontend
         run: npm install --no-audit --no-fund
