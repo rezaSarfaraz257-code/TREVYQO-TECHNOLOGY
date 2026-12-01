@@ -380,13 +380,13 @@ components:
         status:
           type: string
           enum: [incomplete, trialing, active, past_due, suspended, canceled, expired]
-        current_period_end: { type: string, format: date-time, nullable: true }
+        current_period_end: { type: [string, 'null'], format: date-time }
         created_at: { type: string, format: date-time }
     AuditEvent:
       type: object
       properties:
         id: { type: integer }
-        actor_id: { type: integer, nullable: true }
+        actor_id: { type: [integer, 'null'] }
         action: { type: string }
         target_type: { type: string }
         target_id: { type: string }
@@ -400,15 +400,15 @@ components:
         source: { type: string, enum: [system, provider, admin] }
         from_status: { type: string }
         to_status: { type: string }
-        from_plan_code: { type: string, nullable: true }
-        to_plan_code: { type: string, nullable: true }
+        from_plan_code: { type: [string, 'null'] }
+        to_plan_code: { type: [string, 'null'] }
         created_at: { type: string, format: date-time }
     Page:
       type: object
       properties:
         count: { type: integer }
-        next: { type: string, nullable: true }
-        previous: { type: string, nullable: true }
+        next: { type: [string, 'null'] }
+        previous: { type: [string, 'null'] }
     PaginatedOrganizations:
       allOf:
         - $ref: "#/components/schemas/Page"
