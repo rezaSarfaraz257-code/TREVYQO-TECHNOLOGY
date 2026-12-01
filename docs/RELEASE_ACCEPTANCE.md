@@ -17,6 +17,16 @@ Record exact environment, release SHA, command/action, UTC timestamp, result and
 - Latest visible main Quality run: 46516178505, conclusion success, SHA 02b592cd617e3ca62b8b7c7a887260012055923a. This is CI evidence only.
 - Main Quality workflow includes Django tests/checks, migration drift check, PostgreSQL migration/integration tests, frontend typecheck/lint/build. Full browser E2E and axe evidence was not present in the inspected main workflow.
 
+## Agent 4 branch execution evidence (not production acceptance)
+
+These runs validate the QA infrastructure in disposable CI environments. They do not establish production readiness.
+
+- Encrypted PostgreSQL 16 backup/restore drill: [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463), success. The job created a custom-format backup, encrypted it using an ephemeral age key, verified SHA-256, decrypted as a stream, restored into a new isolated database, and read back the seeded payload. It also verified that no plaintext dump artifact remained. This proves the isolated CI roundtrip only; it does not prove production backup retention, key custody, PITR, application-wide data reconciliation, ledger audit, or measured RPO/RTO.
+- QA operations safety: [run 46727563096](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727563096), success. ShellCheck, Bash syntax, stub-based fail-closed tests and production DB configuration tests passed. Stub tests are distinct from the real PostgreSQL CI roundtrip.
+- Dependency and history secret scans: [run 46728411188](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46728411188), success on branch SHA `97499b455ad3bf2f7eea5bf8b56ea61fd8d8f0b0`. Python pip-audit, JavaScript npm audit (high/critical threshold) and Gitleaks passed. Bandit high-severity scanning was added afterward and needs its own completed result.
+- Browser E2E: initial Chromium install failure was traced to Playwright 1.57 running on Ubuntu 26.04 ([run 46726437722](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46726437722)). The runner is now Ubuntu 24.04, and the expanded suite runs the actual Django API against disposable PostgreSQL with synthetic-only fixtures. Final green evidence on the latest branch SHA is still pending; cancelled or incomplete attempts are not counted as passes.
+- Frontend bundle snapshot from the production Vite build: JavaScript 273.19 kB raw / 81.56 kB gzip; CSS 19.73 kB raw / 5.25 kB gzip. This is bundle-size evidence, not Lighthouse/Core Web Vitals acceptance. Browser navigation and API timing attachments are being added; DB query-count and load-test baselines are not yet verified.
+
 ## Release gate ledger
 
 | Gate | Status | Evidence / blocker |
@@ -24,18 +34,18 @@ Record exact environment, release SHA, command/action, UTC timestamp, result and
 | Backend unit/API | Existing CI gate | Latest visible main Quality run passed; retain release-SHA artifact |
 | PostgreSQL migrations/integration | Existing CI gate | Workflow provisions PostgreSQL 16; no production DB acceptance |
 | Frontend typecheck/lint/build | Existing CI gate | Latest visible main Quality run passed |
-| Playwright critical journeys | NOT VERIFIED | No full authenticated commerce journey evidence |
-| Axe + manual keyboard | NOT VERIFIED | No signed keyboard checklist or previous axe artifact |
-| Dependency audit | BLOCKED / RE-RUN | Historical Agent 4 report identified Python vulnerability findings; current release-SHA report required |
-| Secret scan | NOT VERIFIED FOR RELEASE SHA | Current tree and history scan required |
-| Tenant IDOR / permissions | PARTIAL | Backend tests exist; full cross-tenant resource matrix not established |
-| HesabPay sandbox payment/refund | NOT VERIFIED | No real sandbox transaction/refund evidence |
+| Playwright critical journeys | PENDING LATEST CI | Expanded isolated browser suite now covers buyer, seller, refund request, download authorization, organization/workspace and tenant denial; final successful run on the latest SHA is not yet established |
+| Axe + manual keyboard | PARTIAL / PENDING | axe WCAG 2.2 AA scan is integrated in Playwright; signed manual keyboard review remains outstanding |
+| Dependency audit | CI VERIFIED ON PRIOR AGENT-4 SHA; RE-RUN CURRENT HEAD | pip-audit and npm audit passed at SHA 97499b4; Bandit high-severity job added afterward and awaits result |
+| Secret scan | CI VERIFIED ON PRIOR AGENT-4 SHA; RE-RUN CURRENT HEAD | Gitleaks history scan passed at SHA 97499b4; current release candidate still requires a fresh result |
+| Tenant IDOR / permissions | PARTIAL / PENDING BROWSER CI | Existing backend authorization tests plus new browser membership/download IDOR cases; final latest browser run and full resource matrix still required |
+| HesabPay sandbox payment/refund | NOT VERIFIED | Browser tests use missing credentials to verify safe failure and synthetic ledger fixtures to test refund request UI; no real sandbox transaction or refund occurred |
 | Private R2/S3 storage | NOT VERIFIED IN PRODUCTION | CI placeholder config does not prove bucket privacy/encryption/policies |
 | ClamAV + EICAR | NOT VERIFIED IN PRODUCTION | Need real scanner connectivity, EICAR detection/quarantine and fail-closed proof in isolated non-prod |
-| Encrypted PostgreSQL backup | NOT VERIFIED | Workflow/script presence does not prove production backup |
-| Isolated restore + ledger validation | NOT VERIFIED | Need application-readable restore and ledger audit |
+| Encrypted PostgreSQL backup | CI DRILL VERIFIED; PRODUCTION NOT VERIFIED | PostgreSQL 16 encrypted backup and isolated restore roundtrip passed in run 46727562463; production schedule, retention, key custody and PITR remain unverified |
+| Isolated restore + ledger validation | PARTIAL | Disposable PostgreSQL data roundtrip passed; application-wide restore smoke and ledger reconciliation after restore are not yet tested |
 | Render HTTPS/host/deployed SHA | EXTERNAL ACCEPTANCE REQUIRED | Verify actual service, TLS, redirects, headers, health/readiness |
-| RPO / RTO | NOT MEASURED | Time a restore and compare recoverable backup timestamp |
+| RPO / RTO | NOT MEASURED | CI roundtrip duration is not a production RTO; measure using production backup and isolated restore timestamps |
 | Independent security review | PENDING | Signed report required |
 | Accounting approval | PENDING | Ledger/reconciliation/refund sign-off required |
 | Production secrets / live money | NOT TOUCHED | No secret access, live payment or refund performed |
