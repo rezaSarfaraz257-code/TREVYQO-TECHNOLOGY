@@ -234,6 +234,25 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /organizations/{organization_id}/audit-events/:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      tags: [Organizations]
+      summary: List immutable organization audit history as an Owner or Admin
+      responses:
+        "200":
+          description: Paginated audit events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAuditEvents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /plans/:
     get:
       tags: [Subscriptions]
@@ -363,6 +382,16 @@ components:
           enum: [incomplete, trialing, active, past_due, suspended, canceled, expired]
         current_period_end: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        actor_id: { type: integer, nullable: true }
+        action: { type: string }
+        target_type: { type: string }
+        target_id: { type: string }
+        metadata: { type: object, additionalProperties: true }
+        created_at: { type: string, format: date-time }
     SubscriptionEvent:
       type: object
       properties:
@@ -412,6 +441,14 @@ components:
             results:
               type: array
               items: { $ref: "#/components/schemas/Plan" }
+    PaginatedAuditEvents:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/AuditEvent" }
     PaginatedSubscriptionEvents:
       allOf:
         - $ref: "#/components/schemas/Page"
