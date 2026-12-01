@@ -150,8 +150,8 @@ test("organization owner creates a workspace and unrelated tenant is denied memb
   const ownerEmail = uniqueEmail(testInfo.workerIndex);
   await register(page, ownerEmail, "E2E Organization Owner");
   await page.getByRole("button", { name: "Organizations", exact: true }).click();
-  await page.getByLabel("Organization name").fill("E2E Tenant Boundary");
-  await page.getByLabel("URL slug").fill(`e2e-tenant-${crypto.randomUUID().slice(0, 6)}`);
+  await page.getByPlaceholder("Your team or company").fill("E2E Tenant Boundary");
+  await page.getByPlaceholder("Optional; generated when empty").fill(`e2e-tenant-${crypto.randomUUID().slice(0, 6)}`);
   await page.getByRole("button", { name: "Create organization" }).click();
 
   const organizationSwitcher = page.locator("#organization-switcher");
@@ -160,8 +160,8 @@ test("organization owner creates a workspace and unrelated tenant is denied memb
   expect(organizationId).not.toBe("");
 
   const workspaceName = "Isolated QA Workspace";
-  await page.getByLabel("Workspace name").fill(workspaceName);
-  await page.getByLabel("URL slug").fill("isolated-qa-workspace");
+  await page.getByPlaceholder("Team, product, or project").fill(workspaceName);
+  await page.getByPlaceholder("Generated from name when empty").fill("isolated-qa-workspace");
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page.getByRole("heading", { name: workspaceName })).toBeVisible();
 
