@@ -1,0 +1,51 @@
+name: Agent 4 Browser E2E
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["completion/agent-4-production-acceptance"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-4-e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-e2e:
+    name: Playwright Chromium and axe baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        working-directory: Frontend
+        run: npm install --no-audit --no-fund
+      - name: Build production frontend
+        working-directory: Frontend
+        run: npm run build
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm install --no-audit --no-fund
+      - name: Install browser
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+      - name: Run browser smoke and axe checks
+        working-directory: e2e
+        run: npm test
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-4-playwright-evidence
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 14
