@@ -190,6 +190,22 @@ class SubscriptionLifecycleTests(TestCase):
                 new_plan=self.inactive,
             )
 
+
+    def test_event_metadata_rejects_sensitive_or_unbounded_values(self):
+        with self.assertRaises(ValidationError):
+            transition_subscription(
+                organization_id=self.organization.pk,
+                new_status=Subscription.Status.CANCELED,
+                metadata={"api_key": "must-not-be-stored"},
+            )
+        with self.assertRaises(ValidationError):
+            transition_subscription(
+                organization_id=self.organization.pk,
+                new_status=Subscription.Status.CANCELED,
+                metadata={"nested": {"provider": "payload"}},
+            )
+        self.assertEqual(SubscriptionEvent.objects.count(), 0)
+
     def test_subscription_events_are_immutable(self):
         event = transition_subscription(
             organization_id=self.organization.pk,
