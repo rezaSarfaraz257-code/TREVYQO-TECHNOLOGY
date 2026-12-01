@@ -1,0 +1,422 @@
+openapi: 3.1.0
+info:
+  title: TREVYQO Tenancy and SaaS Control Plane API
+  version: 1.0.0
+  description: >
+    Tenant-scoped organization, workspace, membership, plan catalog, and
+    subscription visibility endpoints. All operations require JWT bearer
+    authentication. Organization identifiers are selectors, never proof of access.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Organizations
+  - name: Workspaces
+  - name: Memberships
+  - name: Subscriptions
+paths:
+  /organizations/:
+    get:
+      tags: [Organizations]
+      summary: List organizations for the authenticated user
+      responses:
+        "200":
+          description: Paginated membership-scoped organizations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedOrganizations"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Organizations]
+      summary: Create an organization and assign the caller as Owner atomically
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, slug]
+              properties:
+                name: { type: string, maxLength: 120 }
+                slug: { type: string, maxLength: 80 }
+      responses:
+        "201":
+          description: Organization created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /workspaces/:
+    get:
+      tags: [Workspaces]
+      summary: List workspaces in organizations where the caller is a member
+      parameters:
+        - in: query
+          name: organization
+          schema: { type: integer }
+          description: Optional tenant filter; does not grant access.
+      responses:
+        "200":
+          description: Paginated tenant-scoped workspaces
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedWorkspaces"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      tags: [Workspaces]
+      summary: Create a workspace as an Owner or Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [organization, name, slug]
+              properties:
+                organization: { type: integer }
+                name: { type: string, maxLength: 120 }
+                slug: { type: string, maxLength: 80 }
+      responses:
+        "201":
+          description: Workspace created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /workspaces/{workspace_id}/:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [Workspaces]
+      summary: Retrieve a workspace for an organization member
+      responses:
+        "200":
+          description: Workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Workspaces]
+      summary: Update workspace name or slug as an Owner or Admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, maxLength: 120 }
+                slug: { type: string, maxLength: 80 }
+      responses:
+        "200":
+          description: Updated workspace
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Workspaces]
+      summary: Delete a workspace as an Owner or Admin
+      responses:
+        "204": { description: Workspace deleted }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /organizations/{organization_id}/memberships/:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      tags: [Memberships]
+      summary: List memberships for an organization member
+      responses:
+        "200":
+          description: Paginated membership list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedMemberships"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /organizations/{organization_id}/memberships/{membership_id}/:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+      - in: path
+        name: membership_id
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [Memberships]
+      summary: Retrieve a membership within the caller's organization
+      responses:
+        "200":
+          description: Membership
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Memberships]
+      summary: Change a membership between Admin and Member as an Owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [admin, member]
+      responses:
+        "200":
+          description: Updated membership
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Membership"
+        "400":
+          $ref: "#/components/responses/ValidationError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Memberships]
+      summary: Remove a membership as an Owner; the last Owner is protected
+      responses:
+        "204": { description: Membership removed }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /plans/:
+    get:
+      tags: [Subscriptions]
+      summary: List active plan definitions
+      responses:
+        "200":
+          description: Paginated active plans
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedPlans"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /organizations/{organization_id}/subscription/:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      tags: [Subscriptions]
+      summary: Retrieve subscription details as an Owner or Admin
+      description: Provider customer and subscription identifiers are never exposed.
+      responses:
+        "200":
+          description: Subscription state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /organizations/{organization_id}/subscription/events/:
+    parameters:
+      - $ref: "#/components/parameters/OrganizationId"
+    get:
+      tags: [Subscriptions]
+      summary: List subscription lifecycle history as an Owner or Admin
+      description: Raw provider metadata and idempotency keys are excluded.
+      responses:
+        "200":
+          description: Paginated immutable lifecycle events
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedSubscriptionEvents"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    OrganizationId:
+      in: path
+      name: organization_id
+      required: true
+      schema: { type: integer }
+    WorkspaceId:
+      in: path
+      name: workspace_id
+      required: true
+      schema: { type: integer }
+  responses:
+    Unauthorized:
+      description: Authentication is required.
+    Forbidden:
+      description: The authenticated user lacks the required organization role.
+    NotFound:
+      description: The organization or object is not visible within the caller's tenant boundary.
+    ValidationError:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+  schemas:
+    Organization:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        name: { type: string }
+        slug: { type: string }
+        role: { type: string, enum: [owner, admin, member], readOnly: true }
+        created_at: { type: string, format: date-time, readOnly: true }
+    Workspace:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        organization: { type: integer }
+        name: { type: string }
+        slug: { type: string }
+        created_at: { type: string, format: date-time, readOnly: true }
+    Membership:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        user: { type: integer, readOnly: true }
+        role: { type: string, enum: [owner, admin, member] }
+        created_at: { type: string, format: date-time, readOnly: true }
+    Plan:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+        monthly_price_minor_units: { type: integer, minimum: 0 }
+        currency: { type: string, minLength: 3, maxLength: 3 }
+        entitlements:
+          type: object
+          additionalProperties: true
+    Subscription:
+      type: object
+      properties:
+        id: { type: integer, readOnly: true }
+        plan_code: { type: string }
+        plan_name: { type: string }
+        status:
+          type: string
+          enum: [incomplete, trialing, active, past_due, suspended, canceled, expired]
+        current_period_end: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    SubscriptionEvent:
+      type: object
+      properties:
+        id: { type: integer }
+        event_type: { type: string }
+        source: { type: string, enum: [system, provider, admin] }
+        from_status: { type: string }
+        to_status: { type: string }
+        from_plan_code: { type: string, nullable: true }
+        to_plan_code: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    Page:
+      type: object
+      properties:
+        count: { type: integer }
+        next: { type: string, nullable: true }
+        previous: { type: string, nullable: true }
+    PaginatedOrganizations:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/Organization" }
+    PaginatedWorkspaces:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/Workspace" }
+    PaginatedMemberships:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/Membership" }
+    PaginatedPlans:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/Plan" }
+    PaginatedSubscriptionEvents:
+      allOf:
+        - $ref: "#/components/schemas/Page"
+        - type: object
+          properties:
+            results:
+              type: array
+              items: { $ref: "#/components/schemas/SubscriptionEvent" }
