@@ -98,6 +98,71 @@ class Subscription(models.Model):
         return f"{self.organization.slug}:{self.plan.code}:{self.status}"
 
 
+class ImmutableSubscriptionEventQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValidationError("Subscription events are append-only.")
+
+    def delete(self):
+        raise ValidationError("Subscription events are append-only.")
+
+
+class SubscriptionEvent(models.Model):
+    """Immutable lifecycle evidence; it never represents a payment by itself."""
+
+    class Source(models.TextChoices):
+        SYSTEM = "system", "System"
+        PROVIDER = "provider", "Verified provider"
+        ADMIN = "admin", "Administrator"
+
+    objects = models.Manager.from_queryset(ImmutableSubscriptionEventQuerySet)()
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="subscription_events"
+    )
+    subscription = models.ForeignKey(
+        Subscription, on_delete=models.CASCADE, related_name="events"
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="subscription_events",
+    )
+    event_type = models.CharField(max_length=64)
+    source = models.CharField(max_length=12, choices=Source.choices, default=Source.SYSTEM)
+    from_status = models.CharField(max_length=16, blank=True)
+    to_status = models.CharField(max_length=16, blank=True)
+    from_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="subscription_events_from"
+    )
+    to_plan = models.ForeignKey(
+        Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="subscription_events_to"
+    )
+    idempotency_key = models.CharField(max_length=160, null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(fields=["organization", "-created_at"], name="sub_event_org_created_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organization", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="uniq_org_subscription_event_key",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Subscription events are immutable.")
+        if self.subscription_id and self.organization_id != self.subscription.organization_id:
+            raise ValidationError("Subscription event organization mismatch.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Subscription events cannot be deleted.")
+
+
 class ImmutableAuditEventQuerySet(models.QuerySet):
     def update(self, **kwargs):
         raise ValidationError("Audit events are append-only.")
