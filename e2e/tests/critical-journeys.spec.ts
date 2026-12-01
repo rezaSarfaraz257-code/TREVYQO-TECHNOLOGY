@@ -181,6 +181,14 @@ test("organization owner creates a workspace and unrelated tenant is denied memb
   await page.getByRole("button", { name: "Create workspace" }).click();
   await expect(page.getByRole("heading", { name: workspaceName })).toBeVisible();
 
+  await page.getByPlaceholder("Your team or company").fill("E2E Secondary Organization");
+  await page.getByPlaceholder("Optional; generated when empty").fill(`e2e-secondary-${crypto.randomUUID().slice(0, 6)}`);
+  await page.getByRole("button", { name: "Create organization" }).click();
+  const secondaryOrganizationId = await organizationSwitcher.inputValue();
+  expect(secondaryOrganizationId).not.toBe(organizationId);
+  await organizationSwitcher.selectOption(organizationId);
+  await expect(page.getByRole("heading", { name: workspaceName })).toBeVisible();
+
   const outsiderContext = await browser.newContext();
   const outsiderPage = await outsiderContext.newPage();
   await register(outsiderPage, uniqueEmail(testInfo.workerIndex + 100), "Unrelated Tenant User");
@@ -199,7 +207,7 @@ test("a browser payment-success query never upgrades an unpaid server-side order
   await signIn(page, buyerEmail, buyerPassword);
   await page.goto("/?payment_status=success");
   await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();
-  await expect(page.getByText("not proof of payment", { exact: false })).toBeVisible();
+  await expect(page.getByText("not proof of payment", { exact: false }).first()).toBeVisible();
   const pending = page.locator("article").filter({ hasText: "E2E Pending Order" });
   await expect(pending).toContainText("Awaiting payment");
 });
