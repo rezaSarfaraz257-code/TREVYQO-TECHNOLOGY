@@ -109,6 +109,22 @@ test("seller can manage received orders and submit a product draft for review", 
   await signIn(page, sellerEmail, sellerPassword);
   await page.getByRole("button", { name: "Seller studio", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Seller studio" })).toBeVisible();
+
+  const subscription = await page.evaluate(async () => {
+    const token = localStorage.getItem("trevyqo_access");
+    const headers = { Authorization: `Bearer ${token}` };
+    const base = "http://127.0.0.1:8000/api/v1";
+    const organizations = await (await fetch(`${base}/organizations/`, { headers })).json();
+    const organization = organizations.results.find((item: { slug: string }) => item.slug === "e2e-subscription-tenant");
+    const plans = await (await fetch(`${base}/plans/`, { headers })).json();
+    const current = await (await fetch(`${base}/organizations/${organization.id}/subscription/`, { headers })).json();
+    const events = await (await fetch(`${base}/organizations/${organization.id}/subscription/events/`, { headers })).json();
+    return { organizationId: organization.id, plans, current, events };
+  });
+  expect(subscription.plans.results.some((plan: { code: string; entitlements: { private_workspaces?: boolean } }) => plan.code === "e2e-pro" && plan.entitlements.private_workspaces)).toBe(true);
+  expect(subscription.current).toMatchObject({ status: "active", plan_code: "e2e-pro" });
+  expect(subscription.events.results.some((event: { event_type: string }) => event.event_type === "subscription.activated")).toBe(true);
+
   await expect(page.getByText("Orders received")).toBeVisible();
   await expect(page.getByText("E2E Pending Order", { exact: false })).toBeVisible();
 
