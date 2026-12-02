@@ -40,8 +40,48 @@ test("public marketplace renders a published listing and opens its detail", asyn
   await expect(page.getByText("Payment is confirmed by the provider webhook", { exact: false })).toBeVisible();
 });
 
-test("browser CORS preflight permits Idempotency-Key for authenticated order mutations", async ({ page }) => {
+test("browser CORS preflight permits Idempotency-Key for authenticated order mutations", async ({ page, request }, testInfo) => {
   await page.goto("/");
+  const origin = "http://127.0.0.1:4173";
+  const paths = [
+    "/api/v1/orders/",
+    "/api/v1/orders/00000000-0000-4000-8000-000000000001/payments/",
+    "/api/v1/orders/00000000-0000-4000-8000-000000000001/refunds/",
+  ];
+  const preflights = [];
+  for (const path of paths) {
+    const response = await request.fetch(`http://127.0.0.1:8000${path}`, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type,idempotency-key",
+      },
+    });
+    const headers = response.headers();
+    preflights.push({
+      path,
+      status: response.status(),
+      allowOrigin: headers["access-control-allow-origin"] ?? null,
+      allowMethods: headers["access-control-allow-methods"] ?? null,
+      allowHeaders: headers["access-control-allow-headers"] ?? null,
+      vary: headers.vary ?? null,
+    });
+  }
+  await testInfo.attach("idempotency-key-cors-preflights.json", {
+    body: Buffer.from(JSON.stringify(preflights, null, 2)),
+    contentType: "application/json",
+  });
+  for (const preflight of preflights) {
+    expect(preflight.status, `Unexpected OPTIONS status for ${preflight.path}: ${JSON.stringify(preflight)}`).toBe(200);
+    expect(preflight.allowOrigin, `CORS origin rejected for ${preflight.path}: ${JSON.stringify(preflight)}`).toBe(origin);
+    expect(
+      (preflight.allowHeaders ?? "").toLowerCase().split(",").map((header) => header.trim()),
+      `CORS did not allow Idempotency-Key for ${preflight.path}: ${JSON.stringify(preflight)}`,
+    ).toContain("idempotency-key");
+    expect((preflight.allowMethods ?? "").toUpperCase()).toContain("POST");
+  }
+
   const result = await page.evaluate(async () => {
     try {
       const response = await fetch("http://127.0.0.1:8000/api/v1/orders/", {
