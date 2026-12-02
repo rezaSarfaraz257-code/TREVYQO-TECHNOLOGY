@@ -200,3 +200,9 @@ The latest CI run group on the previous HEAD:
 - Browser E2E [46959638047](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047): FAIL.
 
 Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and is application/backend-owned. Keep the release **NO-GO** and PR #35 Draft until the owning fixes land and the complete browser suite passes on the latest head.
+
+
+### Diagnostic capture refinement — 2026-12-03
+The refund test now records failed requests for both `OPTIONS` (preflight) and `POST`, including method and browser failure reason, as well as any POST HTTP status and bounded response body. This avoids losing the key signal when the browser blocks the POST before it is sent. The instrumentation is confined to Agent 4 E2E tests; no application code or shared fixtures were modified.
+
+Latest branch HEAD: `ff3365204998f6ad0cc4a9e933b9b121039d5b5d`. The diagnostic refinement has not yet been verified by CI. Issue #38 remains open/P1; PR #35 remains Draft and release decision remains **NO-GO**.
