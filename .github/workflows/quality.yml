@@ -2,7 +2,7 @@ name: Quality
 
 on:
   push:
-    branches: ["main", "feat/**", "fix/**"]
+    branches: ["main", "feat/**", "fix/**", "agent-4/**", "phase12/**"]
   pull_request:
     branches: ["main", "feat/**"]
 
@@ -55,6 +55,7 @@ jobs:
           DJANGO_DEBUG: "false"
           DJANGO_SECRET_KEY: "ci-only-not-a-real-secret-value-rotate-never-this-placeholder-000000000000"
           DJANGO_ALLOWED_HOSTS: ""
+          RENDER_EXTERNAL_HOSTNAME: ""
           DATABASE_URL: "postgresql://ci:ci@127.0.0.1:5432/trevyqo_ci"
           PRIVATE_ASSET_STORAGE_BACKEND: "s3"
           PRIVATE_ASSET_STORAGE_BUCKET: "ci-placeholder-private-bucket"
@@ -65,15 +66,15 @@ jobs:
           status=$?
           set -e
           if [ "$status" -eq 0 ]; then
-            echo "::error::Production unexpectedly started without an explicit DJANGO_ALLOWED_HOSTS allowlist."
+            echo "::error::Production unexpectedly started without an explicit host allowlist or platform hostname."
             exit 1
           fi
           if ! grep -Fq "Production DJANGO_ALLOWED_HOSTS must contain explicit hostnames" <<< "$output"; then
-            printf '%s\n' "$output"
+            printf '%s\\n' "$output"
             echo "::error::Startup failed for an unexpected reason; the host allowlist guard was not verified."
             exit 1
           fi
-          echo "Production startup correctly rejected the missing host allowlist."
+          echo "Production startup correctly rejected the missing host allowlist and platform hostname."
       - name: Run backend test suite
         run: python manage.py test
 

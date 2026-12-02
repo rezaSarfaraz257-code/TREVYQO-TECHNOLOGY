@@ -35,8 +35,10 @@ age --decrypt --identity "$AGE_IDENTITY" "$BACKUP_FILE" | pg_restore --list
 
 exists="$(psql --no-password --host="$PGHOST" --port="$PGPORT" \
   --username="$PGUSER" --dbname=postgres --tuples-only --no-align \
-  --set=ON_ERROR_STOP=1 --set="target_db=$PGDATABASE" \
-  --command="SELECT 1 FROM pg_database WHERE datname = :'target_db'")"
+  --set=ON_ERROR_STOP=1 --set="target_db=$PGDATABASE" <<'SQL'
+SELECT 1 FROM pg_database WHERE datname = :'target_db';
+SQL
+)"
 [[ -z "$exists" ]] || { echo "Refusing restore: target database already exists; use a fresh isolated database name" >&2; exit 2; }
 
 createdb --no-password --host="$PGHOST" --port="$PGPORT" \

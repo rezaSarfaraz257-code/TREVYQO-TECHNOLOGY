@@ -1,0 +1,109 @@
+name: Agent 4 PostgreSQL backup restore drill
+
+on:
+  push:
+    branches: ["agent-4/**", "phase12/**"]
+    paths:
+      - "scripts/qa/backup_postgres_encrypted.sh"
+      - "scripts/qa/restore_postgres_isolated.sh"
+      - ".github/workflows/agent-4-backup-restore.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "scripts/qa/backup_postgres_encrypted.sh"
+      - "scripts/qa/restore_postgres_isolated.sh"
+      - ".github/workflows/agent-4-backup-restore.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-4-backup-restore-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  encrypted-postgres-roundtrip:
+    name: Encrypted PostgreSQL backup and isolated restore
+    runs-on: ubuntu-latest
+    container:
+      image: postgres:16
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trevyqo_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trevyqo_source"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGDATABASE: trevyqo_source
+      RESTORE_ALLOWED_HOST: postgres
+      RESTORE_ENVIRONMENT: non-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client and age
+        run: |
+          apt-get update
+          apt-get install --yes age
+      - name: Prepare ephemeral test credentials and isolated backup directory
+        run: |
+          set -Eeuo pipefail
+          passfile="$RUNNER_TEMP/trevyqo.pgpass"
+          identity="$RUNNER_TEMP/trevyqo-age-identity"
+          backup_dir="$RUNNER_TEMP/trevyqo-encrypted-backups"
+          printf 'postgres:5432:*:postgres:postgres\n' > "$passfile"
+          chmod 600 "$passfile"
+          age-keygen -o "$identity"
+          chmod 600 "$identity"
+          recipient="$(age-keygen -y "$identity")"
+          printf 'PGPASSFILE=%s\n' "$passfile" >> "$GITHUB_ENV"
+          printf 'AGE_IDENTITY=%s\n' "$identity" >> "$GITHUB_ENV"
+          printf 'BACKUP_DIR=%s\n' "$backup_dir" >> "$GITHUB_ENV"
+          printf 'AGE_RECIPIENT=%s\n' "$recipient" >> "$GITHUB_ENV"
+          mkdir -m 700 "$backup_dir"
+      - name: Seed disposable source database
+        run: |
+          set -Eeuo pipefail
+          psql --no-password --set=ON_ERROR_STOP=1 --dbname="$PGDATABASE" <<'SQL'
+          CREATE TABLE backup_drill_probe (
+            id integer PRIMARY KEY,
+            payload text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now()
+          );
+          INSERT INTO backup_drill_probe (id, payload)
+          VALUES (1, 'trevyqo-encrypted-backup-restore-roundtrip');
+          SQL
+      - name: Create encrypted custom-format backup
+        run: bash scripts/qa/backup_postgres_encrypted.sh
+      - name: Restore to a new isolated database
+        env:
+          PGDATABASE: qa_restore_agent4
+        run: |
+          set -Eeuo pipefail
+          export BACKUP_FILE="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.dump.age' -print -quit)"
+          test -n "$BACKUP_FILE"
+          bash scripts/qa/restore_postgres_isolated.sh
+      - name: Verify restored application data and archive hygiene
+        env:
+          PGDATABASE: qa_restore_agent4
+        run: |
+          set -Eeuo pipefail
+          actual="$(psql --no-password --set=ON_ERROR_STOP=1 --tuples-only --no-align \
+            --command="SELECT payload FROM backup_drill_probe WHERE id = 1")"
+          test "$actual" = "trevyqo-encrypted-backup-restore-roundtrip"
+          if find "$BACKUP_DIR" -maxdepth 1 -type f ! -name '*.dump.age' ! -name '*.dump.age.sha256' | grep -q .; then
+            echo "::error::Unexpected non-encrypted backup artifact found."
+            exit 1
+          fi
+          echo "PASS: PostgreSQL data survived encrypted backup, checksum verification, decryption stream, and isolated restore."
