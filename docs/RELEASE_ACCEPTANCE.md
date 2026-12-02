@@ -498,3 +498,12 @@ Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38
 The branch remains diverged from `main` (69 commits ahead, 11 behind in the latest compare). The PR still changes only the 12 Agent 4 QA-owned paths. No runtime files were changed, no rebase/force-push was attempted, and no other agent's branch was modified.
 
 **Decision: NO-GO.** PR #35 must remain Draft and unmerged until the application owner resolves #38, the branch is safely synchronized, all browser tests (including the currently skipped case) are accounted for and pass on the resulting exact SHA, and external production acceptance evidence is complete.
+
+
+## Follow-up API contract finding — 2026-12-03 (verified from browser job logs)
+
+A separate P1 application/API finding is now tracked in [issue #44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44). In the current-head browser run [46979460372](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46979460372), the paid buyer order journey made an authenticated `GET /api/v1/orders/{order_id}/refunds/` request and received **404 Not Found**. The following refund POST failed at the browser network boundary with `net::ERR_FAILED` and no HTTP response status/body. The order card remained in the unsubmitted refund form state.
+
+This is recorded separately from [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38), which tracks the custom `Idempotency-Key` CORS preflight rejection. The application owner must confirm the intended refund status API contract, implement the authorized status route or correct the frontend contract, and independently resolve the POST CORS failure. Agent 4 did not modify runtime code or weaken the acceptance assertions.
+
+**Current release gate remains NO-GO.** The 22-pass / 5-fail / 1-skip browser evidence is not acceptable for merge or launch. No real provider payment/refund or ledger reversal is claimed.
