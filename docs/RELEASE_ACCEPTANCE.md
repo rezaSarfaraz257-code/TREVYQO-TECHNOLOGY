@@ -144,3 +144,16 @@ The release recommendation remains **NO-GO**. The current-head E2E failure alone
 - Issue #38 remains open and P1. The application owner must fix the CORS allow-header configuration. The previous browser run still shows 22 passed, 3 failed and 1 skipped; the new isolated preflight probe has not yet run in CI.
 
 **Current release recommendation remains NO-GO.** Do not merge this PR until the application defect is corrected and the full browser suite passes on a verified head. External acceptance gates remain outstanding.
+
+
+## CI verification on latest QA hardening head — 2026-12-03
+
+- Tested PR head: `e1fc5954be37820865207efda2589a4778dfa4fd` (GitHub pull-request merge ref resolved to `eaedd38189d498e7455ad8e2ce6c3d3db74e832b`).
+- Quality workflow [46957861234](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861234): **PASS**. Frontend typecheck/lint/build, backend tests/checks and PostgreSQL migration/integration jobs completed successfully.
+- Security workflow [46957860970](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957860970): **PASS**.
+- QA operations workflow [46957860984](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957860984): **PASS**.
+- Browser E2E workflow [46957861064](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861064): **FAIL — 22 passed, 5 failed, 1 skipped** across Chromium and mobile Chromium. The distinct failures were: (1) the explicit `Idempotency-Key` CORS preflight probe failed in both projects; (2) checkout failed in both projects with browser `Failed to fetch`, consistent with the same CORS blocker; and (3) the seeded paid-order refund journey did not reach its expected UI state after submit. The refund case is a separate unresolved browser/API acceptance failure; it must not be classified as a CORS-only failure without backend evidence. The skipped case is explicitly excluded from pass counts.
+- The browser workflow's PostgreSQL fixture seeding and query-profile steps completed; browser tests reached 22 passes but the overall job is not green. Full Playwright artifact: [artifact 15645864074](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861064).
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and P1. The CORS allow-header correction belongs to the backend owner; Agent 4 has not changed runtime code. Refund behavior likewise remains with the application owner unless evidence proves the E2E assertion itself is stale.
+
+**Decision remains NO-GO; PR #35 remains Draft.** Do not merge until issue #38 is fixed, refund behavior is investigated and the full browser suite passes on the latest PR head. Production external acceptance requirements above remain open.
