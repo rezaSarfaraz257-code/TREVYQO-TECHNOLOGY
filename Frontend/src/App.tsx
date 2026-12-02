@@ -45,6 +45,23 @@ function getProviderReturnStatus() {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("trevyqo-theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("trevyqo-theme", theme);
+    } catch {
+      // The selected theme still applies for this session when storage is unavailable.
+    }
+  }, [theme]);
+
   const [providerReturnStatus] = useState<string | null>(() => getProviderReturnStatus());
   const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -419,7 +436,7 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={theme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
@@ -432,6 +449,16 @@ export default function App() {
           {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => { setSellerListingsLoading(true); setView("seller"); }}>Seller studio</button>}
           {user && <button className={view === "organizations" ? "nav-link active" : "nav-link"} aria-current={view === "organizations" ? "page" : undefined} onClick={() => setView("organizations")}>Organizations</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
+          <button
+            className="theme-toggle"
+            type="button"
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            aria-pressed={theme === "light"}
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span>
+          </button>
         </div>
       </nav>
 
