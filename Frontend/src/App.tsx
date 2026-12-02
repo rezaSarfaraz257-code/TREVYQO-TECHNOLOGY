@@ -447,10 +447,10 @@ export default function App() {
             <p className="hero-copy">Discover useful digital products and professional services from independent creators. Clear offers. Real value. Secure, verified delivery.</p>
             <form className="search-form" onSubmit={submitSearch} role="search">
               <label className="sr-only" htmlFor="marketplace-search">Search marketplace</label>
-              <input id="marketplace-search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search products, templates, services..." />
+              <input id="marketplace-search" type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search products, templates, services..." />
               <button type="submit">Search</button>
             </form>
-            <div className="status-line"><span className="status-dot" /> Live marketplace catalog</div>
+            <div className="status-line" role="status" aria-live="polite"><span className="status-dot" aria-hidden="true" /> Live marketplace catalog</div>
           </section>
           <section className="catalog" aria-labelledby="catalog-title" aria-busy={loading}>
             <div className="section-heading"><div><p className="eyebrow">CURATED DISCOVERY</p><h2 id="catalog-title">Explore the marketplace</h2></div><span className="result-count" aria-live="polite">{totalCount.toLocaleString()} {totalCount === 1 ? "result" : "results"}</span></div>
