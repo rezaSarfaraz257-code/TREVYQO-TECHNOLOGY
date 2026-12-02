@@ -220,3 +220,35 @@ Latest branch HEAD: `ff3365204998f6ad0cc4a9e933b9b121039d5b5d`. The diagnostic r
 - Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and application-owned. No backend/runtime files were changed by Agent 4.
 
 **Decision remains NO-GO.** Keep PR #35 Draft until the owning CORS fix lands, refund flow is independently resolved, and all browser journeys pass on a verified latest head.
+
+
+
+## Current PR-head acceptance — 2026-12-03 (tested HEAD `86b8816d27e21c04adc77fd965c7b1aff6c92500`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46962615938](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615938): backend checks/tests, PostgreSQL migrations/integration, frontend typecheck, lint and production build all passed. |
+| Security | PASS | [run 46962615787](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615787): Python and JavaScript dependency audits, Gitleaks history scan and high-severity Bandit scan passed. |
+| QA operations | PASS | [run 46962615858](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615858): production DB fail-closed tests, backup/restore script safety tests, Bash syntax and ShellCheck passed. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46962615770](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615770); [artifact 15649234650](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615770/artifacts/15649234650). |
+
+### Confirmed browser blocker and diagnostic result
+
+The latest browser run successfully provisioned disposable PostgreSQL, applied migrations, seeded isolated fixtures, profiled list-query counts, built the production frontend and installed Playwright/Chromium. The browser test failures are not infrastructure setup failures.
+
+The explicit OPTIONS probe returned HTTP 200 and the expected allowed origin/methods, but the actual `Access-Control-Allow-Headers` value was:
+`accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+It does **not** contain `idempotency-key`. The assertion fails in desktop and mobile Chromium.
+
+Checkout consequently reports `Failed to fetch` in both projects instead of reaching the safe missing-HesabPay-credentials response.
+
+The refund diagnostic is now conclusive about the browser boundary: `responseStatus: null`, `responseBody: null`, and the refund POST records `net::ERR_FAILED`. No refund HTTP response reached Playwright and the UI did not transition to the requested state. The missing preflight allow-header is sufficient to explain the blocked browser POST; there is no evidence in this run that the refund business handler executed or mutated refund state. Therefore do not report this as a separately proven refund-business defect. Fix issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) in the backend-owned CORS configuration, then rerun the complete browser suite to expose any subsequent application-level behavior.
+
+### Scope and release decision
+
+- The latest commit tested above changes only `docs/RELEASE_ACCEPTANCE.md`; QA-owned code remains within the QA workflow, E2E, scripts and documentation paths.
+- All production secrets, live payment operations and production database systems remain untouched.
+- A green Quality/Security/QA-operations pipeline does not override the failed browser acceptance gate.
+- External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup retention and restore with measured RPO/RTO, manual keyboard review, independent security review and accounting approval remain unverified.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** The application owner must resolve issue #38; then the full desktop/mobile browser suite must pass on the new PR head before this QA change can be considered merge-ready.
