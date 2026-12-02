@@ -135,3 +135,12 @@ Release candidate branch HEAD: `45786d88ec6eca7a4db02eef49da937118ea81f6`.
 Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open. The application owner must preserve django-cors-headers defaults and add `idempotency-key` to the allowed headers, then add an OPTIONS regression test and rerun checkout/order/refund browser journeys. Exact suspected location: `Backend/config/settings.py:152-154`. Agent 4 has not changed application-owned runtime files.
 
 The release recommendation remains **NO-GO**. The current-head E2E failure alone blocks acceptance; all external production gates and independent approvals remain outstanding.
+
+
+## Follow-up QA hardening — 2026-12-03
+
+- Added an explicit real-browser CORS preflight regression test in `e2e/tests/critical-journeys.spec.ts`. It performs a cross-origin authenticated POST with `Idempotency-Key`; the expected response is the application's authentication rejection (HTTP 401), proving the browser preflight passed. This isolates the CORS failure from checkout UI behavior. The change is QA-only; it does not modify backend CORS configuration. The current PR head is `51f7b364d7dc159bc670aa164221cfffd0995ba7`. No Actions run has yet reported for this exact head, so this new test is **not yet CI-verified**.
+- The repository currently has no committed `Frontend/package-lock.json` or `e2e/package-lock.json`. Current workflows use `npm install`, so transitive dependency resolution is not fully reproducible. This is a QA supply-chain hardening gap; generate and commit reviewed lockfiles before replacing installs with `npm ci`. Agent 4 has not fabricated lockfile contents.
+- Issue #38 remains open and P1. The application owner must fix the CORS allow-header configuration. The previous browser run still shows 22 passed, 3 failed and 1 skipped; the new isolated preflight probe has not yet run in CI.
+
+**Current release recommendation remains NO-GO.** Do not merge this PR until the application defect is corrected and the full browser suite passes on a verified head. External acceptance gates remain outstanding.
