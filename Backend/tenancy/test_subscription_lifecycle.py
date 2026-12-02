@@ -182,6 +182,35 @@ class SubscriptionLifecycleTests(TestCase):
                 event_type="provider.subscription_updated",
             )
 
+    def test_idempotency_key_rejects_changed_metadata_and_period(self):
+        period_end = timezone.now() + timedelta(days=10)
+        transition_subscription(
+            organization_id=self.organization.pk,
+            new_status=Subscription.Status.CANCELED,
+            idempotency_key="strict-payload-key",
+            event_type="provider.subscription_updated",
+            current_period_end=period_end,
+            metadata={"reason_code": "customer_request"},
+        )
+        with self.assertRaises(ValidationError):
+            transition_subscription(
+                organization_id=self.organization.pk,
+                new_status=Subscription.Status.CANCELED,
+                idempotency_key="strict-payload-key",
+                event_type="provider.subscription_updated",
+                current_period_end=period_end + timedelta(days=1),
+                metadata={"reason_code": "customer_request"},
+            )
+        with self.assertRaises(ValidationError):
+            transition_subscription(
+                organization_id=self.organization.pk,
+                new_status=Subscription.Status.CANCELED,
+                idempotency_key="strict-payload-key",
+                event_type="provider.subscription_updated",
+                current_period_end=period_end,
+                metadata={"reason_code": "duplicate_delivery"},
+            )
+
     def test_inactive_plan_cannot_be_assigned(self):
         with self.assertRaises(ValidationError):
             transition_subscription(

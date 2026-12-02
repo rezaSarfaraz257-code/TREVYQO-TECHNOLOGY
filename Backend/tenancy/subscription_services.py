@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -116,18 +119,28 @@ def transition_subscription(
     if subscription is None:
         raise ValidationError({"subscription": "Organization has no subscription."})
 
+    effective_period_end = current_period_end if current_period_end is not None else subscription.current_period_end
+    requested_plan_id = new_plan.pk if new_plan is not None else subscription.plan_id
+    actor_id = actor.pk if getattr(actor, "is_authenticated", False) else None
+    fingerprint_payload = {
+        "actor_id": actor_id,
+        "event_type": event_type,
+        "metadata": safe_metadata,
+        "new_status": new_status,
+        "period_end": effective_period_end.isoformat() if effective_period_end else None,
+        "plan_id": requested_plan_id,
+        "source": source,
+    }
+    request_fingerprint = hashlib.sha256(
+        json.dumps(fingerprint_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
     if idempotency_key:
         existing = SubscriptionEvent.objects.filter(
             organization=organization, idempotency_key=idempotency_key
         ).first()
         if existing:
-            requested_plan_id = new_plan.pk if new_plan is not None else subscription.plan_id
-            if (
-                existing.subscription_id != subscription.pk
-                or existing.event_type != event_type
-                or existing.to_status != new_status
-                or (new_plan is not None and existing.to_plan_id != requested_plan_id)
-            ):
+            if existing.subscription_id != subscription.pk or existing.request_fingerprint != request_fingerprint:
                 raise ValidationError({"idempotency_key": "Key was already used for a different event payload."})
             return existing
 
@@ -136,7 +149,6 @@ def transition_subscription(
     if new_status != old_status and new_status not in ALLOWED_TRANSITIONS.get(old_status, set()):
         raise ValidationError({"status": f"Transition from {old_status} to {new_status} is not allowed."})
 
-    effective_period_end = current_period_end if current_period_end is not None else subscription.current_period_end
     if new_status in {Subscription.Status.ACTIVE, Subscription.Status.TRIALING}:
         if effective_period_end is None or effective_period_end <= timezone.now():
             raise ValidationError({"current_period_end": "Active and trialing subscriptions require a future period end."})
@@ -169,6 +181,7 @@ def transition_subscription(
         to_plan=subscription.plan,
         idempotency_key=idempotency_key or None,
         metadata=safe_metadata,
+        request_fingerprint=request_fingerprint,
     )
     AuditEvent.objects.create(
         organization=organization,
