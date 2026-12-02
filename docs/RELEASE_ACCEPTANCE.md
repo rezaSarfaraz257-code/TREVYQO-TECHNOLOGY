@@ -279,3 +279,21 @@ Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38
 Quality, security and QA-operations passing does not override the failed browser gate. External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup/restore with measured RPO/RTO, manual keyboard review, independent security review and accounting approval remain unverified.
 
 **Decision: NO-GO. PR #35 remains Draft and must not be merged.** Resolve issue #38 and rerun the full desktop/mobile browser suite on the latest head before reconsidering merge readiness.
+
+
+## Latest PR-head verification — 2026-12-03 (HEAD `e0e8f3428ce2e921312e21ce6a36ffc3f937c661`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46968004165](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004165). |
+| Security | PASS | [run 46968003922](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968003922). |
+| QA operations | PASS | [run 46968004276](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004276). |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46968004294](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294). |
+
+### Latest failure detail
+
+The exact PR-head browser run confirms the OPTIONS response for `/api/v1/orders/` is HTTP 200 with the expected frontend origin and POST method, but its `Access-Control-Allow-Headers` is only `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; `idempotency-key` is absent. The dedicated assertion fails in Chromium and mobile Chromium. Checkout also fails to reach the expected safe missing-provider-credentials alert in both browser projects. The refund journey remains among the failures; no evidence in this run establishes that the refund handler executed or mutated state.
+
+The three non-browser workflows passed on this exact PR head. This does not satisfy release acceptance: browser checkout/order/refund journeys remain blocked by the application-owned P1 CORS defect tracked in [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). The backend owner must correct the allow-header configuration and add its server regression test; Agent 4 must not alter application runtime code.
+
+**Decision: NO-GO. PR #35 remains Draft.** Re-run the complete desktop/mobile browser suite after the owning fix. External production evidence listed above remains outstanding; do not claim production readiness or merge until all acceptance gates are satisfied.
