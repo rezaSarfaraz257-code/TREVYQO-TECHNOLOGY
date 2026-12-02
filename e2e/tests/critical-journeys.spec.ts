@@ -98,7 +98,7 @@ test("buyer can request refund and download an authorized digital asset", async 
   // This distinguishes a rejected browser request from a backend validation/server response.
   const refundRequestFailures: Array<{ method: string; error: string }> = [];
   const onRequestFailed = (request: import("@playwright/test").Request) => {
-    if (/\\/refunds\\/?(?:\\?|$)/.test(request.url())) {
+    if (/\/refunds\/?(?:\?|$)/.test(request.url())) {
       refundRequestFailures.push({
         method: request.method(),
         error: request.failure()?.errorText ?? "request failed without browser error text",
