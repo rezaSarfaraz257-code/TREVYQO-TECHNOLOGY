@@ -7,6 +7,7 @@ import {
 } from "./api";
 import type { Category, DigitalAsset, Listing, ListingOrdering, Order, PaymentAttempt, RefundRequest, SellerLedgerSummary, UserProfile } from "./api";
 import OrganizationWorkspace from "./OrganizationWorkspace";
+import ListingCard from "./features/marketplace/ListingCard";
 
 type View = "marketplace" | "orders" | "library" | "seller" | "organizations" | "auth";
 type Notice = { kind: "success" | "error" | "info"; message: string };
@@ -471,12 +472,7 @@ export default function App() {
             {loading ? <div className="empty-state" aria-live="polite">Loading marketplace…</div> : !error && listings.length === 0 ? <div className="empty-state"><strong>No published offers yet.</strong><span>New products and services will appear here after seller and listing review.</span></div> : (
               <>
                 <div className="listing-grid">
-                  {listings.map((listing) => <article className="listing-card" key={listing.id}>
-                    <button className="listing-open" onClick={() => { setSelectedListing(listing); setNotice(null); }} aria-label={`View ${listing.title}`}>
-                      <div className="listing-art"><span>{listing.kind === "digital_product" ? "DIGITAL PRODUCT" : "PROFESSIONAL SERVICE"}</span><span className="art-symbol">{listing.kind === "digital_product" ? "◇" : "↗"}</span></div>
-                      <div className="listing-content"><div className="listing-meta"><span>{listing.category_name}</span><span>{listing.seller_name}</span></div><h3>{listing.title}</h3><p>{listing.summary}</p><div className="listing-bottom"><strong>{formatPrice(listing.price_minor_units, listing.currency)}</strong><span>View details ↗</span></div></div>
-                    </button>
-                  </article>)}
+                  {listings.map((listing) => <ListingCard key={listing.id} listing={listing} onOpen={() => { setSelectedListing(listing); setNotice(null); }} />)}
                 </div>
                 {hasMore && <div className="load-more"><button type="button" onClick={() => void loadCatalog(page + 1, true)} disabled={loading}>{loading ? "Loading…" : "Load more"}</button></div>}
               </>
