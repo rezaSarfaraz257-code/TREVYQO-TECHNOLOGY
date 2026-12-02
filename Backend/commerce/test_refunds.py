@@ -566,3 +566,24 @@ class RefundWorkflowTests(TestCase):
                     )
         execution.refresh_from_db()
         self.assertEqual(execution.status, RefundExecution.Status.SUCCEEDED)
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_invalid_refund_execution_state_transition(self):
+        execution = self._create_refund_execution_for_database_guard(
+            "refund-db-invalid-transition"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_refundexecution SET status = %s WHERE id = %s",
+                [RefundExecution.Status.UNKNOWN, str(execution.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundexecution SET status = %s WHERE id = %s",
+                        [RefundExecution.Status.REJECTED, str(execution.pk)],
+                    )
+        execution.refresh_from_db()
+        self.assertEqual(execution.status, RefundExecution.Status.UNKNOWN)
