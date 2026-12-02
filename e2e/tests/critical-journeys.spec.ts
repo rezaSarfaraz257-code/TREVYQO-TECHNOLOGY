@@ -388,10 +388,27 @@ test("API exposes baseline security headers and enforces the configured CORS ori
 test("records browser navigation, asset transfer, and API latency baselines", async ({ page }, testInfo) => {
   const started = Date.now();
   await page.goto("/");
-  const apiStart = Date.now();
-  const apiResponse = await page.request.get("http://127.0.0.1:8000/api/v1/health/");
-  const apiLatencyMs = Date.now() - apiStart;
-  expect(apiResponse.status()).toBe(200);
+
+  // Use repeated same-endpoint samples so the report contains a useful distribution,
+  // not a single noisy observation. This is diagnostic evidence, not a production SLO.
+  const apiLatencySamplesMs: number[] = [];
+  for (let sample = 0; sample < 7; sample += 1) {
+    const apiStart = Date.now();
+    const apiResponse = await page.request.get("http://127.0.0.1:8000/api/v1/health/");
+    apiLatencySamplesMs.push(Date.now() - apiStart);
+    expect(apiResponse.status(), `Health endpoint failed on sample ${sample + 1}`).toBe(200);
+  }
+  const sortedApiLatency = [...apiLatencySamplesMs].sort((a, b) => a - b);
+  const percentile = (values: number[], p: number) =>
+    values[Math.max(0, Math.ceil((p / 100) * values.length) - 1)] ?? 0;
+  const apiLatency = {
+    samples: apiLatencySamplesMs,
+    sampleCount: apiLatencySamplesMs.length,
+    minMs: sortedApiLatency[0],
+    medianMs: percentile(sortedApiLatency, 50),
+    p95Ms: percentile(sortedApiLatency, 95),
+    maxMs: sortedApiLatency[sortedApiLatency.length - 1],
+  };
 
   const navigation = await page.evaluate(() => {
     const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
@@ -406,7 +423,14 @@ test("records browser navigation, asset transfer, and API latency baselines", as
       stylesheetTransferBytes: styles.reduce((sum, item) => sum + item.transferSize, 0),
     };
   });
-  const metrics = { measuredAt: new Date().toISOString(), project: testInfo.project.name, apiLatencyMs, browserNavigation: navigation, totalElapsedMs: Date.now() - started };
+  const metrics = {
+    measuredAt: new Date().toISOString(),
+    project: testInfo.project.name,
+    apiLatency,
+    browserNavigation: navigation,
+    totalElapsedMs: Date.now() - started,
+    interpretation: "Disposable CI baseline only; not a production SLO or load-test result.",
+  };
   await testInfo.attach("browser-performance-baseline.json", {
     body: Buffer.from(JSON.stringify(metrics, null, 2)),
     contentType: "application/json",
