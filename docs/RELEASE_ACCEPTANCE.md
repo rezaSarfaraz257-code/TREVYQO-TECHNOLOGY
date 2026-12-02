@@ -297,3 +297,24 @@ The exact PR-head browser run confirms the OPTIONS response for `/api/v1/orders/
 The three non-browser workflows passed on this exact PR head. This does not satisfy release acceptance: browser checkout/order/refund journeys remain blocked by the application-owned P1 CORS defect tracked in [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). The backend owner must correct the allow-header configuration and add its server regression test; Agent 4 must not alter application runtime code.
 
 **Decision: NO-GO. PR #35 remains Draft.** Re-run the complete desktop/mobile browser suite after the owning fix. External production evidence listed above remains outstanding; do not claim production readiness or merge until all acceptance gates are satisfied.
+
+
+## Revalidation on latest QA documentation commit — 2026-12-03 (tested HEAD `100c2a7e7409beabfb06c0d1acb2dcfdbaf3957e`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46969090730](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090730). |
+| Security | PASS | [run 46969090806](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090806). |
+| QA operations | PASS | [run 46969090744](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090744). |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46969090779](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090779). |
+
+### Revalidated findings
+
+- The exact browser run again returned HTTP 200 for the order OPTIONS probe but omitted `idempotency-key` from `Access-Control-Allow-Headers`; desktop and mobile preflight assertions failed.
+- Checkout returned the browser-visible alert `Failed to fetch` instead of the expected safe missing-HesabPay-credentials response in both projects. This confirms the browser request is blocked before the expected application response; it is not a successful checkout attempt.
+- During the refund journey, Django logged an OPTIONS request for the refund route followed by a `GET /api/v1/orders/{id}/refunds/` returning 404. The test's requested refund state was not observed. This is a new diagnostic observation only: it does not prove that a refund POST handler ran or that ledger/payment state changed. The application owner should verify whether the frontend's refund-state read endpoint is intended to exist and whether its route/method contract matches the API.
+- The 22 passing tests are useful coverage but do not offset the five critical journey failures or the one skipped test.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and backend-owned. Agent 4 changed only its QA acceptance record; no application runtime paths were modified.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** Resolve the application-owned CORS defect, investigate the refund read-route observation, and rerun desktop/mobile browser acceptance on the synchronized latest PR head. Production external evidence remains outstanding.
