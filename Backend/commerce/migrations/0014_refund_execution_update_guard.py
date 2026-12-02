@@ -17,32 +17,12 @@ def install_refund_execution_update_guard(apps, schema_editor):
         CREATE OR REPLACE FUNCTION {delete_function_name}()
         RETURNS trigger
         LANGUAGE plpgsql
-        AS $
+        AS $$
         BEGIN
             RAISE EXCEPTION 'Refund execution records cannot be deleted'
                 USING ERRCODE = '55000';
         END;
-        $
-        """
-    )
-    schema_editor.execute(
-        f"CREATE TRIGGER {delete_trigger_name} BEFORE DELETE ON {table_name} "
-        f"FOR EACH ROW EXECUTE FUNCTION {delete_function_name}()"
-    )
-    delete_function_name = quote("commerce_reject_refund_execution_delete")
-    delete_trigger_name = quote("commerce_refundexecution_guard_delete")
-
-    schema_editor.execute(
-        f"""
-        CREATE OR REPLACE FUNCTION {delete_function_name}()
-        RETURNS trigger
-        LANGUAGE plpgsql
-        AS $
-        BEGIN
-            RAISE EXCEPTION 'Refund execution records cannot be deleted'
-                USING ERRCODE = '55000';
-        END;
-        $
+        $$;
         """
     )
     schema_editor.execute(
@@ -116,13 +96,6 @@ def remove_refund_execution_update_guard(apps, schema_editor):
         return
 
     quote = schema_editor.quote_name
-    schema_editor.execute(
-        f"DROP TRIGGER IF EXISTS {quote('commerce_refundexecution_guard_delete')} "
-        f"ON {quote('commerce_refundexecution')}"
-    )
-    schema_editor.execute(
-        f"DROP FUNCTION IF EXISTS {quote('commerce_reject_refund_execution_delete')}()"
-    )
     schema_editor.execute(
         f"DROP TRIGGER IF EXISTS {quote('commerce_refundexecution_guard_delete')} "
         f"ON {quote('commerce_refundexecution')}"
