@@ -93,7 +93,35 @@ test("buyer can request refund and download an authorized digital asset", async 
   const paidOrder = page.locator("article").filter({ hasText: "E2E Paid Download" });
   await expect(paidOrder).toBeVisible();
   await paidOrder.getByLabel("Reason for refund").fill("The test fixture refund request is for acceptance verification.");
+
+  // Capture the application-owned refund API outcome without changing its behavior.
+  // This distinguishes a rejected browser request from a backend validation/server response.
+  const refundRequestFailures: string[] = [];
+  const onRequestFailed = (request: import("@playwright/test").Request) => {
+    if (request.method() === "POST" && /\/refunds\/?(?:\?|$)/.test(request.url())) {
+      refundRequestFailures.push(request.failure()?.errorText ?? "request failed without browser error text");
+    }
+  };
+  page.on("requestfailed", onRequestFailed);
+  const refundResponsePromise = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/refunds\/?(?:\?|$)/.test(response.url()),
+    { timeout: 8_000 },
+  ).catch(() => null);
+
   await paidOrder.getByRole("button", { name: "Submit refund request" }).click();
+  const refundResponse = await refundResponsePromise;
+  page.off("requestfailed", onRequestFailed);
+  const refundEvidence = {
+    responseStatus: refundResponse?.status() ?? null,
+    responseBody: refundResponse ? (await refundResponse.text()).slice(0, 2_000) : null,
+    requestFailures: refundRequestFailures,
+  };
+  await testInfo.attach("refund-request-diagnostics.json", {
+    body: Buffer.from(JSON.stringify(refundEvidence, null, 2)),
+    contentType: "application/json",
+  });
+  console.log("QA_REFUND_REQUEST_DIAGNOSTICS", JSON.stringify(refundEvidence));
+
   await expect(paidOrder).toContainText("Refund request: requested");
   await expect(paidOrder).toContainText("No money has been returned");
 
