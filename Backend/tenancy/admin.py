@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AuditEvent, Membership, Organization, Plan, Subscription, Workspace
+from .models import AuditEvent, Membership, Organization, Plan, Subscription, SubscriptionEvent, Workspace
 
 
 @admin.register(Organization)
@@ -38,6 +38,26 @@ class AuditEventAdmin(admin.ModelAdmin):
     list_display = ("organization", "actor", "action", "created_at")
     list_filter = ("action", "organization")
     readonly_fields = ("organization", "actor", "action", "target_type", "target_id", "metadata", "created_at")
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SubscriptionEvent)
+class SubscriptionEventAdmin(admin.ModelAdmin):
+    list_display = ("organization", "event_type", "source", "from_status", "to_status", "created_at")
+    list_filter = ("source", "event_type", "organization")
+    readonly_fields = (
+        "organization", "subscription", "actor", "event_type", "source",
+        "from_status", "to_status", "from_plan", "to_plan",
+        "idempotency_key", "metadata", "created_at",
+    )
 
     def has_add_permission(self, request):
         return False
