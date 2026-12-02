@@ -136,6 +136,7 @@ class SubscriptionEvent(models.Model):
         Plan, on_delete=models.SET_NULL, null=True, blank=True, related_name="subscription_events_to"
     )
     idempotency_key = models.CharField(max_length=160, null=True, blank=True)
+    request_fingerprint = models.CharField(max_length=64, blank=True, default="")
     metadata = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
