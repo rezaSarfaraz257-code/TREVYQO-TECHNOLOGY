@@ -1,7 +1,7 @@
 # TREVYQO Production Release Acceptance
 
 **Decision: NO-GO** pending browser, external production and operational evidence.  
-**Assessment date:** 2026-12-01.  
+**Assessment date:** 2026-12-03 (latest verified CI evidence: 2026-12-01).  
 **Scope:** repository and GitHub Actions evidence visible during this assessment. No production secrets accessed and no live financial operation performed.
 
 ## Evidence rules
@@ -23,8 +23,8 @@ These runs validate the QA infrastructure in disposable CI environments. They do
 
 - Encrypted PostgreSQL 16 backup/restore drill: [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463), success. The job created a custom-format backup, encrypted it using an ephemeral age key, verified SHA-256, decrypted as a stream, restored into a new isolated database, and read back the seeded payload. It also verified that no plaintext dump artifact remained. This proves the isolated CI roundtrip only; it does not prove production backup retention, key custody, PITR, application-wide data reconciliation, ledger audit, or measured RPO/RTO.
 - QA operations safety: [run 46727563096](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727563096), success. ShellCheck, Bash syntax, stub-based fail-closed tests and production DB configuration tests passed. Stub tests are distinct from the real PostgreSQL CI roundtrip.
-- Dependency and history secret scans: [run 46728411188](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46728411188), success on branch SHA `97499b455ad3bf2f7eea5bf8b56ea61fd8d8f0b0`. Python pip-audit, JavaScript npm audit (high/critical threshold) and Gitleaks passed. Bandit high-severity scanning was added afterward and needs its own completed result.
-- Browser E2E: initial Chromium install failure was traced to Playwright 1.57 running on Ubuntu 26.04 ([run 46726437722](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46726437722)). The runner is now Ubuntu 24.04, and the expanded suite runs the actual Django API against disposable PostgreSQL with synthetic-only fixtures. Final green evidence on the latest branch SHA is still pending; cancelled or incomplete attempts are not counted as passes.
+- Dependency and history secret scans: [latest run 46731913592](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913592), success on current Agent 4 HEAD `45786d88ec6eca7a4db02eef49da937118ea81f6`. Python pip-audit, JavaScript npm audit (high/critical threshold), Gitleaks and high-severity Bandit passed on this SHA.
+- Browser E2E: initial Chromium install failure was traced to Playwright 1.57 running on Ubuntu 26.04 ([run 46726437722](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46726437722)); the runner is now Ubuntu 24.04. Latest current-HEAD run [46731913599](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913599) failed: 22 passed, 3 failed, 1 skipped. The disposable PostgreSQL and fixture seed/profile steps passed. Checkout and refund browser POSTs failed because the frontend's `Idempotency-Key` header is absent from the backend CORS allow-header list; see [P1 issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38), owning file `Backend/config/settings.py:152-154`. The application owner must fix this; Agent 4 did not modify runtime code.
 - Frontend bundle snapshot from the production Vite build: JavaScript 273.19 kB raw / 81.56 kB gzip; CSS 19.73 kB raw / 5.25 kB gzip. This is bundle-size evidence, not Lighthouse/Core Web Vitals acceptance. Browser navigation and API timing attachments are being added; DB query-count and load-test baselines are not yet verified.
 
 ## Release gate ledger
@@ -34,10 +34,10 @@ These runs validate the QA infrastructure in disposable CI environments. They do
 | Backend unit/API | Existing CI gate | Latest visible main Quality run passed; retain release-SHA artifact |
 | PostgreSQL migrations/integration | Existing CI gate | Workflow provisions PostgreSQL 16; no production DB acceptance |
 | Frontend typecheck/lint/build | Existing CI gate | Latest visible main Quality run passed |
-| Playwright critical journeys | PENDING LATEST CI | Expanded isolated browser suite now covers buyer, seller, refund request, download authorization, organization/workspace and tenant denial; final successful run on the latest SHA is not yet established |
+| Playwright critical journeys | FAIL — P1 BLOCKER | Current SHA run 46731913599: 22 passed, 3 failed, 1 skipped. Checkout and refund POSTs fail due to CORS rejecting `Idempotency-Key`; issue #38. |
 | Axe + manual keyboard | PARTIAL / PENDING | axe WCAG 2.2 AA scan is integrated in Playwright; signed manual keyboard review remains outstanding |
-| Dependency audit | CI VERIFIED ON PRIOR AGENT-4 SHA; RE-RUN CURRENT HEAD | pip-audit and npm audit passed at SHA 97499b4; Bandit high-severity job added afterward and awaits result |
-| Secret scan | CI VERIFIED ON PRIOR AGENT-4 SHA; RE-RUN CURRENT HEAD | Gitleaks history scan passed at SHA 97499b4; current release candidate still requires a fresh result |
+| Dependency audit | PASS — CURRENT HEAD | Run 46731913592 on SHA 45786d8: pip-audit, npm high/critical audit and Bandit high-severity scan passed. |
+| Secret scan | PASS — CURRENT HEAD | Gitleaks history scan passed in run 46731913592 on SHA 45786d8. |
 | Tenant IDOR / permissions | PARTIAL / PENDING BROWSER CI | Existing backend authorization tests plus new browser membership/download IDOR cases; final latest browser run and full resource matrix still required |
 | HesabPay sandbox payment/refund | NOT VERIFIED | Browser tests use missing credentials to verify safe failure and synthetic ledger fixtures to test refund request UI; no real sandbox transaction or refund occurred |
 | Private R2/S3 storage | NOT VERIFIED IN PRODUCTION | CI placeholder config does not prove bucket privacy/encryption/policies |
@@ -116,3 +116,22 @@ A script exit code alone is not recovery acceptance. Prove the restored applicat
 GO only after all P0/P1 findings are fixed or formally risk-accepted by authorized owners; critical browser journeys pass on an isolated release candidate; tenant IDOR/permissions pass; dependency and secret scans have no unresolved critical/high finding; axe and keyboard checks pass; sandbox payment/refund evidence exists; private storage and malware-scan fail-closed behavior are proven; encrypted backup and isolated restore prove application and ledger integrity with measured RPO/RTO; Render deployed SHA/HTTPS/health are verified; and independent security plus accounting approvals are recorded.
 
 **Current recommendation: NO-GO.** Browser journeys, production storage/scanner, real sandbox payment/refund, independent restore drill, measured RPO/RTO and external approvals remain unverified.
+
+
+## Latest current-head verification — 2026-12-01
+
+Release candidate branch HEAD: `45786d88ec6eca7a4db02eef49da937118ea81f6`.
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46731913527](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913527): backend checks/tests, PostgreSQL migration/integration, frontend typecheck/lint/build succeeded. |
+| Security | PASS | [run 46731913592](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913592): pip-audit, npm audit, Gitleaks and Bandit succeeded. |
+| QA operations | PASS | [run 46731914179](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731914179). |
+| Browser E2E | FAIL | [run 46731913599](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913599): 22 passed, 3 failed, 1 skipped. Fixture seeding, PostgreSQL query profiling, frontend production build and browser setup succeeded. Checkout and refund POSTs failed with browser `Failed to fetch`; CORS preflight rejects `Idempotency-Key`. |
+| Encrypted PostgreSQL restore | PASS — EARLIER SHA | [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) passed on SHA `4f755135b7c9f57bf9f1f3bd574aba06865bb27b`, not the latest SHA. Treat as prior CI drill evidence, not current-head or production recovery approval. |
+
+### Open P1 application defect
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open. The application owner must preserve django-cors-headers defaults and add `idempotency-key` to the allowed headers, then add an OPTIONS regression test and rerun checkout/order/refund browser journeys. Exact suspected location: `Backend/config/settings.py:152-154`. Agent 4 has not changed application-owned runtime files.
+
+The release recommendation remains **NO-GO**. The current-head E2E failure alone blocks acceptance; all external production gates and independent approvals remain outstanding.
