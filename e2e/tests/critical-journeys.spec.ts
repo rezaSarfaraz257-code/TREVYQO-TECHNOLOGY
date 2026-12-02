@@ -136,16 +136,42 @@ test("buyer can request refund and download an authorized digital asset", async 
 
   // Capture the application-owned refund API outcome without changing its behavior.
   // This distinguishes a rejected browser request from a backend validation/server response.
-  const refundRequestFailures: Array<{ method: string; error: string }> = [];
+  const refundRequestFailures: Array<{ method: string; url: string; error: string }> = [];
+  const refundPreflights: Array<{
+    status: number;
+    origin: string | null;
+    requestHeaders: string | null;
+    allowOrigin: string | null;
+    allowMethods: string | null;
+    allowHeaders: string | null;
+    vary: string | null;
+  }> = [];
   const onRequestFailed = (request: import("@playwright/test").Request) => {
     if (/\/refunds\/?(?:\?|$)/.test(request.url())) {
       refundRequestFailures.push({
         method: request.method(),
+        url: request.url(),
         error: request.failure()?.errorText ?? "request failed without browser error text",
       });
     }
   };
+  const onResponse = (response: import("@playwright/test").Response) => {
+    const request = response.request();
+    if (request.method() === "OPTIONS" && /\/refunds\/?(?:\?|$)/.test(response.url())) {
+      const headers = response.headers();
+      refundPreflights.push({
+        status: response.status(),
+        origin: request.headers()["origin"] ?? null,
+        requestHeaders: request.headers()["access-control-request-headers"] ?? null,
+        allowOrigin: headers["access-control-allow-origin"] ?? null,
+        allowMethods: headers["access-control-allow-methods"] ?? null,
+        allowHeaders: headers["access-control-allow-headers"] ?? null,
+        vary: headers.vary ?? null,
+      });
+    }
+  };
   page.on("requestfailed", onRequestFailed);
+  page.on("response", onResponse);
   const refundResponsePromise = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/refunds\/?(?:\?|$)/.test(response.url()),
     { timeout: 8_000 },
@@ -154,9 +180,11 @@ test("buyer can request refund and download an authorized digital asset", async 
   await paidOrder.getByRole("button", { name: "Submit refund request" }).click();
   const refundResponse = await refundResponsePromise;
   page.off("requestfailed", onRequestFailed);
+  page.off("response", onResponse);
   const refundEvidence = {
     responseStatus: refundResponse?.status() ?? null,
     responseBody: refundResponse ? (await refundResponse.text()).slice(0, 2_000) : null,
+    refundPreflights,
     requestFailures: refundRequestFailures,
   };
   await testInfo.attach("refund-request-diagnostics.json", {
