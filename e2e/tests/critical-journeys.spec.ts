@@ -40,6 +40,33 @@ test("public marketplace renders a published listing and opens its detail", asyn
   await expect(page.getByText("Payment is confirmed by the provider webhook", { exact: false })).toBeVisible();
 });
 
+test("browser CORS preflight permits Idempotency-Key for authenticated order mutations", async ({ page }) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    try {
+      const response = await fetch("http://127.0.0.1:8000/api/v1/orders/", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer invalid-qa-token",
+          "Content-Type": "application/json",
+          "Idempotency-Key": "qa-cors-preflight-probe",
+        },
+        body: JSON.stringify({ listing: "invalid-qa-listing", quantity: 1 }),
+      });
+      return { reachable: true, status: response.status };
+    } catch (error) {
+      return { reachable: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  expect(
+    result.reachable,
+    `The browser could not pass the CORS preflight for Idempotency-Key: ${"error" in result ? result.error : "unknown error"}`,
+  ).toBe(true);
+  if (result.reachable) {
+    expect(result.status).toBe(401);
+  }
+});
+
 test("buyer checkout fails closed without HesabPay credentials and order remains unpaid", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: `View ${productTitle}` }).click();
