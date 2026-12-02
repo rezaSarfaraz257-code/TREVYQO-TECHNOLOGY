@@ -392,3 +392,34 @@ Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38
 - The three non-browser workflows are green; they do not supersede the critical browser acceptance failures.
 
 Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains the known P1 CORS blocker. Agent 4 changed only QA-owned documentation and did not touch application runtime or other agents' files. **Decision: NO-GO; keep PR #35 Draft and unmerged.** Backend owner must resolve the custom-header CORS configuration and clarify/verify the refund API contract; rerun the full browser suite afterward. The branch divergence and outstanding external production evidence remain merge blockers.
+
+
+## Agent 4 exact-head revalidation — 2026-12-03 (PR head `21b86fb9c46c306a0c1d5a0254911d364cb46398`)
+
+All four workflow runs below are associated with this exact PR head SHA:
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46975841812](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841812) — backend tests/checks, PostgreSQL migration/integration, frontend typecheck/lint/build. |
+| Security | PASS | [run 46975841853](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841853) — dependency vulnerability audits, Gitleaks history scan and high-severity Bandit scan. |
+| QA operations | PASS | [run 46975841798](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841798) — QA operations script checks. This is not a production recovery drill. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46975841817](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841817); [Playwright artifact 15655963568](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841817/artifacts/15655963568). |
+
+### Exact browser failures
+
+- Desktop and mobile CORS preflight probes receive HTTP 200 and allow POST, but `Access-Control-Allow-Headers` omits `idempotency-key`. The observed list is `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+- Desktop and mobile checkout both fail with browser-visible `Failed to fetch`; the expected safe missing-HesabPay-credentials response is not reached.
+- The desktop refund journey reaches the synthetic paid-order refund form, but the expected `Refund request: requested` state is absent after submission. The mobile project also has one skipped test; it is not counted as a pass.
+- PostgreSQL 16 service startup, migrations, isolated fixture seeding, query-profile step, frontend production build, Playwright installation and evidence upload all completed successfully.
+- No real HesabPay sandbox payment/refund or production transaction occurred. The synthetic paid-order fixture is not provider settlement evidence.
+
+### Current branch and release disposition
+
+- PR #35 remains open and Draft. Its branch is 66 commits ahead and 11 commits behind `main` in the current comparison. No rebase, merge, force update or application-runtime edit was performed.
+- The PR diff remains limited to 12 QA-owned paths: Agent 4 workflows, `e2e/**`, `scripts/qa/**` and QA/release documentation. No Agent 1/2/3 runtime-owned files were changed.
+- P1 issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and backend-owned. Preserve django-cors-headers defaults and add `idempotency-key` to the allow-header configuration in the owning application branch, with an OPTIONS regression test.
+- The refund UI assertion remains unverified as a successful request. Re-run the refund journey after the CORS correction and inspect the POST response plus subsequent order state; do not infer a refund or ledger mutation from the UI.
+- Earlier encrypted PostgreSQL CI backup/restore evidence [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) is from an earlier SHA. Current-head QA operations success is not a substitute for a fresh encrypted restore drill, restored application smoke, ledger reconciliation or measured RPO/RTO.
+- External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup retention/restore, manual keyboard review, independent security review and accounting approval remain outstanding.
+
+**Decision: NO-GO. Keep PR #35 Draft and unmerged.** Re-evaluate only after the application owner resolves #38, the complete desktop/mobile browser suite passes on a safely synchronized exact head, and all external acceptance gates have evidence.
