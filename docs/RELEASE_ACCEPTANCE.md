@@ -450,3 +450,28 @@ The following four workflows were triggered for this exact PR head:
 - Historical encrypted PostgreSQL backup/restore evidence remains [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) from an earlier SHA. It verifies an isolated CI roundtrip only, not a current-head production recovery drill, application-wide restore, ledger reconciliation or measured production RPO/RTO.
 
 **Current decision: NO-GO.** Keep PR #35 Draft and unmerged. Required blockers: application owner resolves #38; checkout and refund browser journeys pass on a safely synchronized current head; skipped browser coverage is accounted for; recovery/ledger evidence is refreshed and complete; and external Render, private storage, ClamAV/EICAR, HesabPay sandbox payment/refund, independent security, manual accessibility and accounting acceptance are recorded. No production secrets or live financial operations were accessed.
+
+
+## Agent 4 latest browser diagnostics — 2026-12-03 (workflow run `46968004294`, tested commit `e0e8f3428ce2e921312e21ce6a36ffc3f937c661`)
+
+The latest browser run again completed PostgreSQL 16 startup, Django migrations, isolated fixture seeding, PostgreSQL list-query profiling, production frontend build, Playwright setup and artifact upload. Quality, Security and QA operations were green for the same tested commit; Browser E2E remains failed.
+
+- Quality: PASS — [run 46968004165](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004165).
+- Security: PASS — [run 46968003922](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968003922).
+- QA operations: PASS — [run 46968004276](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004276).
+- Browser E2E: FAIL — [run 46968004294](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294), 22 passed, 5 failed, 1 skipped. [Playwright artifact 15652028312](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294/artifacts/15652028312).
+
+### New diagnostic precision
+
+- Both desktop and mobile preflight probes return HTTP 200 and allow POST, but the allow-header list still excludes `idempotency-key`. This confirms the P1 custom-header CORS defect remains present in the tested branch.
+- Checkout POSTs fail at the browser network boundary with `Failed to fetch`, before the expected safe response for missing HesabPay merchant credentials.
+- The refund diagnostic now captures the actual browser request failure: `POST /api/v1/orders/{order_id}/refunds/` reports `net::ERR_FAILED`; no HTTP response status or response body is available to the browser test. The refund UI therefore remains unchanged and does not show `Refund request: requested`. This is stronger evidence of a transport/preflight failure, not evidence of a rejected refund response, ledger mutation or provider refund.
+- The refund diagnostic is attached to the Playwright run output as `QA_REFUND_REQUEST_DIAGNOSTICS`; inspect the artifact trace after the application owner resolves CORS to establish the next response and state transition.
+
+### Synchronization and ownership
+
+- The current comparison reports this QA branch as 68 commits ahead and 11 behind `main`. The tested SHA above has green non-browser workflows but still fails browser acceptance. The branch has not been force-pushed or rebased; synchronizing across concurrent Agent 1/2/3 commits requires a reviewed merge/retest, not a blind history rewrite.
+- The compare continues to show only 12 QA-owned paths in this PR. No application runtime files or other agents' files were edited by Agent 4.
+- P1 [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and owned by the application/backend agent. Agent 4 will not patch `Backend/config/settings.py` outside its ownership.
+
+**Decision remains NO-GO.** Keep PR #35 Draft and unmerged until #38 is fixed by its owner, the branch is safely synchronized with current `main`, all browser journeys pass on the resulting exact SHA, and external production acceptance evidence is complete.
