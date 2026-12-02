@@ -318,3 +318,15 @@ The three non-browser workflows passed on this exact PR head. This does not sati
 Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and backend-owned. Agent 4 changed only its QA acceptance record; no application runtime paths were modified.
 
 **Decision: NO-GO. PR #35 remains Draft and must not be merged.** Resolve the application-owned CORS defect, investigate the refund read-route observation, and rerun desktop/mobile browser acceptance on the synchronized latest PR head. Production external evidence remains outstanding.
+
+
+## Agent 4 revalidation — 2026-12-03 (run 46969579946)
+
+- Quality: PASS ([run 46969579816](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579816)); backend checks/tests, PostgreSQL migration/integration and frontend typecheck/lint/build all completed successfully.
+- Security: PASS ([run 46969579967](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579967)); Python and JavaScript dependency audits, Gitleaks and high-severity Bandit completed successfully.
+- QA operations: PASS ([run 46969579969](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579969)).
+- Browser E2E: FAIL ([run 46969579946](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579946)): 22 passed, 5 failed, 1 skipped. Desktop and mobile CORS probes both confirm that the preflight response omits `idempotency-key`; both checkout tests return browser `Failed to fetch`. The refund submission POST itself fails with `net::ERR_FAILED`, no HTTP response and no response body. This is consistent with the CORS blocker; it does not establish whether the refund handler or ledger mutation ran.
+- The latest browser logs also show that the UI's expected safe missing-HesabPay-credentials message is not reached because the order POST is blocked first. No payment or refund provider transaction was performed.
+- QA-only follow-up: extended refund diagnostics to record the full sequence of HTTP response metadata (method, URL, status and content type) for refund endpoints, alongside preflight and failed-request evidence. This is intended to distinguish a blocked POST from an application response and a subsequent status-read failure on the next run. It does not alter application behavior.
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains OPEN/P1 and is owned by the backend application team. Agent 4 has not edited backend/frontend runtime code.
+- Current decision: **NO-GO**. Keep PR #35 Draft. The new diagnostics change requires a fresh CI run; no result is claimed until that run completes. Resolve #38, investigate the refund API contract with its owner, and pass the complete desktop/mobile browser suite before merge.
