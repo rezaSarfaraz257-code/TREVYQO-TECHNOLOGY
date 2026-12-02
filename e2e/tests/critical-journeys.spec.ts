@@ -146,8 +146,14 @@ test("buyer can request refund and download an authorized digital asset", async 
     allowHeaders: string | null;
     vary: string | null;
   }> = [];
+  const refundApiResponses: Array<{
+    method: string;
+    url: string;
+    status: number;
+    contentType: string | null;
+  }> = [];
   const onRequestFailed = (request: import("@playwright/test").Request) => {
-    if (/\/refunds\/?(?:\?|$)/.test(request.url())) {
+    if (/\\/refunds\\/?(?:\\?|$)/.test(request.url())) {
       refundRequestFailures.push({
         method: request.method(),
         url: request.url(),
@@ -157,17 +163,25 @@ test("buyer can request refund and download an authorized digital asset", async 
   };
   const onResponse = (response: import("@playwright/test").Response) => {
     const request = response.request();
-    if (request.method() === "OPTIONS" && /\/refunds\/?(?:\?|$)/.test(response.url())) {
+    if (/\\/refunds\\/?(?:\\?|$)/.test(response.url())) {
       const headers = response.headers();
-      refundPreflights.push({
+      refundApiResponses.push({
+        method: request.method(),
+        url: response.url(),
         status: response.status(),
-        origin: request.headers()["origin"] ?? null,
-        requestHeaders: request.headers()["access-control-request-headers"] ?? null,
-        allowOrigin: headers["access-control-allow-origin"] ?? null,
-        allowMethods: headers["access-control-allow-methods"] ?? null,
-        allowHeaders: headers["access-control-allow-headers"] ?? null,
-        vary: headers.vary ?? null,
+        contentType: headers["content-type"] ?? null,
       });
+      if (request.method() === "OPTIONS") {
+        refundPreflights.push({
+          status: response.status(),
+          origin: request.headers()["origin"] ?? null,
+          requestHeaders: request.headers()["access-control-request-headers"] ?? null,
+          allowOrigin: headers["access-control-allow-origin"] ?? null,
+          allowMethods: headers["access-control-allow-methods"] ?? null,
+          allowHeaders: headers["access-control-allow-headers"] ?? null,
+          vary: headers.vary ?? null,
+        });
+      }
     }
   };
   page.on("requestfailed", onRequestFailed);
@@ -185,6 +199,7 @@ test("buyer can request refund and download an authorized digital asset", async 
     responseStatus: refundResponse?.status() ?? null,
     responseBody: refundResponse ? (await refundResponse.text()).slice(0, 2_000) : null,
     refundPreflights,
+    apiResponses: refundApiResponses,
     requestFailures: refundRequestFailures,
   };
   await testInfo.attach("refund-request-diagnostics.json", {
