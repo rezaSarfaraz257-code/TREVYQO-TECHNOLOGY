@@ -152,8 +152,9 @@ test("buyer can request refund and download an authorized digital asset", async 
     status: number;
     contentType: string | null;
   }> = [];
+  const isRefundEndpoint = (url: string) => new URL(url).pathname.split("/").includes("refunds");
   const onRequestFailed = (request: import("@playwright/test").Request) => {
-    if (/\\/refunds\\/?(?:\\?|$)/.test(request.url())) {
+    if (isRefundEndpoint(request.url())) {
       refundRequestFailures.push({
         method: request.method(),
         url: request.url(),
@@ -163,7 +164,7 @@ test("buyer can request refund and download an authorized digital asset", async 
   };
   const onResponse = (response: import("@playwright/test").Response) => {
     const request = response.request();
-    if (/\\/refunds\\/?(?:\\?|$)/.test(response.url())) {
+    if (isRefundEndpoint(response.url())) {
       const headers = response.headers();
       refundApiResponses.push({
         method: request.method(),
