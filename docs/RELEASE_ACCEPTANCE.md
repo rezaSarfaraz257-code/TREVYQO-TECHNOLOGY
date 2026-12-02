@@ -475,3 +475,26 @@ The latest browser run again completed PostgreSQL 16 startup, Django migrations,
 - P1 [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and owned by the application/backend agent. Agent 4 will not patch `Backend/config/settings.py` outside its ownership.
 
 **Decision remains NO-GO.** Keep PR #35 Draft and unmerged until #38 is fixed by its owner, the branch is safely synchronized with current `main`, all browser journeys pass on the resulting exact SHA, and external production acceptance evidence is complete.
+
+
+## Exact Agent 4 branch-head CI checkpoint — 2026-12-03 (commit `57ba2bb0e0dd94533e2699680cc6b9d0a5aec768`)
+
+All four workflows have now reported for this exact documentation-updated branch head:
+
+- Quality: PASS — [run 46977636232](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636232). Backend tests/checks, frontend typecheck/lint/build and PostgreSQL migration/integration jobs passed.
+- Security: PASS — [run 46977636114](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636114). Python dependency audit, JavaScript dependency audit, Gitleaks and Bandit jobs passed.
+- QA operations: PASS — [run 46977636098](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636098). Backup/restore script safety and production-database fail-closed checks passed.
+- Browser E2E: FAIL — [run 46977636231](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636231), 22 passed, 5 failed, 1 skipped. [Playwright evidence artifact 15658234450](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636231/artifacts/15658234450).
+
+Failure classification from the exact-head browser job logs:
+
+- CORS preflight for `idempotency-key` fails on desktop and mobile Chromium.
+- Checkout fails on desktop and mobile with browser-level `Failed to fetch` instead of reaching the expected safe missing-provider-credentials response.
+- Refund journey fails; diagnostic reports the refund POST as `net::ERR_FAILED` with no HTTP response status/body. No successful refund request or ledger/provider mutation is evidenced.
+- One test remains skipped and is not counted as a pass.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and application-owner-owned. The latest exact-head green CI jobs do not override the failing browser acceptance.
+
+The branch remains diverged from `main` (69 commits ahead, 11 behind in the latest compare). The PR still changes only the 12 Agent 4 QA-owned paths. No runtime files were changed, no rebase/force-push was attempted, and no other agent's branch was modified.
+
+**Decision: NO-GO.** PR #35 must remain Draft and unmerged until the application owner resolves #38, the branch is safely synchronized, all browser tests (including the currently skipped case) are accounted for and pass on the resulting exact SHA, and external production acceptance evidence is complete.
