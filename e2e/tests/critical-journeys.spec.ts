@@ -96,10 +96,13 @@ test("buyer can request refund and download an authorized digital asset", async 
 
   // Capture the application-owned refund API outcome without changing its behavior.
   // This distinguishes a rejected browser request from a backend validation/server response.
-  const refundRequestFailures: string[] = [];
+  const refundRequestFailures: Array<{ method: string; error: string }> = [];
   const onRequestFailed = (request: import("@playwright/test").Request) => {
-    if (request.method() === "POST" && /\/refunds\/?(?:\?|$)/.test(request.url())) {
-      refundRequestFailures.push(request.failure()?.errorText ?? "request failed without browser error text");
+    if (/\\/refunds\\/?(?:\\?|$)/.test(request.url())) {
+      refundRequestFailures.push({
+        method: request.method(),
+        error: request.failure()?.errorText ?? "request failed without browser error text",
+      });
     }
   };
   page.on("requestfailed", onRequestFailed);
