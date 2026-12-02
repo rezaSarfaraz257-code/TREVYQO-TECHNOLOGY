@@ -180,3 +180,23 @@ Tested Agent 4 PR head: `25843d70eec77d3b17ac4e0255ebb44bb13182fd`.
 The Playwright evidence artifact is [15647207213](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667798). No production secrets or live financial operations were used.
 
 **Decision: NO-GO. PR #35 remains Draft and must not be merged.** Re-run the full browser suite after the backend owner resolves issue #38 and investigates the refund journey. Agent 4 remains restricted to QA/CI/scripts/release-documentation ownership; no runtime application files were changed.
+
+
+## Refund E2E diagnostics hardening — 2026-12-03
+
+The latest browser run [46959638047](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047) completed with **22 passed, 5 failed, 1 skipped**. Its Playwright artifact is [15647173144](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047/artifacts/15647173144).
+
+Failure evidence from the run:
+- The explicit CORS probe fails in Chromium and mobile Chromium with `Failed to fetch`.
+- Checkout also receives `Failed to fetch`, instead of reaching the expected safe missing-HesabPay-credentials response.
+- The refund UI remains in its submit state and never displays the requested status. This is an independent acceptance failure; the run does not yet prove whether the API rejected the request, returned a server error, or failed at the browser/network layer.
+
+Agent 4 added QA-only diagnostics to the refund journey. On the next run, it records the refund POST response status/body (bounded to 2,000 characters) or browser request-failure reason as a Playwright attachment. This does not alter application behavior, seed data, payment state, or runtime code. The diagnostics change has not yet been CI-verified.
+
+The latest CI run group on the previous HEAD:
+- Quality [46959638127](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638127): PASS.
+- Security [46959638059](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638059): PASS.
+- QA operations [46959638061](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638061): PASS.
+- Browser E2E [46959638047](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047): FAIL.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and is application/backend-owned. Keep the release **NO-GO** and PR #35 Draft until the owning fixes land and the complete browser suite passes on the latest head.
