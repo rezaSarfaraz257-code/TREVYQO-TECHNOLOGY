@@ -423,3 +423,30 @@ All four workflow runs below are associated with this exact PR head SHA:
 - External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup retention/restore, manual keyboard review, independent security review and accounting approval remain outstanding.
 
 **Decision: NO-GO. Keep PR #35 Draft and unmerged.** Re-evaluate only after the application owner resolves #38, the complete desktop/mobile browser suite passes on a safely synchronized exact head, and all external acceptance gates have evidence.
+
+
+## Exact-head revalidation — 2026-12-03 (PR HEAD `adfa4f8f8df4be09cd286492c482efd886d1c426`)
+
+The following four workflows were triggered for this exact PR head:
+
+- Quality: PASS — [run 46976547525](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547525). Disposable PostgreSQL migration, E2E fixture setup, query-profile step, frontend production build and repository quality checks completed.
+- Security: PASS — [run 46976547649](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547649).
+- QA operations: PASS — [run 46976547536](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547536).
+- Browser E2E: FAIL — [run 46976547651](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547651), 22 passed, 5 failed, 1 skipped. [Playwright report and traces artifact 15655819246](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547651/artifacts/15655819246).
+
+### Failure details from exact-head browser logs
+
+- CORS preflight still omits `idempotency-key` from `Access-Control-Allow-Headers` for the order mutation probe on desktop and mobile Chromium.
+- Checkout still fails closed at the browser transport boundary with `Failed to fetch` on desktop and mobile instead of reaching the expected missing-HesabPay-credentials response.
+- The refund journey still does not reach the expected `Refund request: requested` state.
+- Browser suite totals remain 22 passed / 5 failed / 1 skipped. Skipped is not a pass.
+- PostgreSQL 16 startup, migrations, isolated fixture seeding, query-profile command, production frontend build, Playwright installation and evidence upload passed. This does not negate the browser failures.
+
+### Rechecked owner boundary and current application defect
+
+- Main's `Backend/config/settings.py` still defines `CORS_ALLOWED_ORIGINS` without extending `CORS_ALLOW_HEADERS` for `idempotency-key`. Exact expected correction and reproduction are in [P1 issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). This is application-owner work; Agent 4 made no runtime change.
+- PR #35 still contains only 12 QA-owned files under `.github/workflows/**`, `e2e/**`, `scripts/qa/**` and QA/release documentation. No Agent 1/2/3 runtime files were changed.
+- Branch comparison remains diverged: 67 commits ahead and 11 behind `main`. GitHub reports the PR mergeable flag as true, but the compare is not synchronized and the PR remains Draft. Do not merge or rebase over concurrent work without a reviewed synchronization plan.
+- Historical encrypted PostgreSQL backup/restore evidence remains [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) from an earlier SHA. It verifies an isolated CI roundtrip only, not a current-head production recovery drill, application-wide restore, ledger reconciliation or measured production RPO/RTO.
+
+**Current decision: NO-GO.** Keep PR #35 Draft and unmerged. Required blockers: application owner resolves #38; checkout and refund browser journeys pass on a safely synchronized current head; skipped browser coverage is accounted for; recovery/ledger evidence is refreshed and complete; and external Render, private storage, ClamAV/EICAR, HesabPay sandbox payment/refund, independent security, manual accessibility and accounting acceptance are recorded. No production secrets or live financial operations were accessed.
