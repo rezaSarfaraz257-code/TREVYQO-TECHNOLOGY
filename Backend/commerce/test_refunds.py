@@ -476,3 +476,114 @@ class RefundWorkflowTests(TestCase):
         self.assertEqual(self.order.status, Order.Status.REFUNDED)
         self.assertEqual(LedgerReversalJournal.objects.count(), 1)
         lookup.assert_called_once_with("sandbox-refund-transaction-reconciled")
+
+
+    def _create_refund_execution_for_database_guard(self, key):
+        self.client.force_authenticate(user=self.buyer)
+        requested = self.request_refund(key=key)
+        self.assertIn(requested.status_code, (200, 201))
+        self.client.force_authenticate(user=self.staff)
+        reviewed = self.client.post(
+            f"/api/v1/staff/refunds/{requested.data['id']}/review/",
+            {"decision": "approved"},
+            format="json",
+        )
+        self.assertEqual(reviewed.status_code, 200)
+        refund = RefundRequest.objects.get(pk=requested.data["id"])
+        return RefundExecution.objects.create(
+            refund_request=refund,
+            actor=self.staff,
+            status=RefundExecution.Status.EXECUTING,
+            original_transaction_id=self.attempt.provider_transaction_id,
+            amount_minor_units=2500,
+            currency="AFN",
+        )
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_refund_execution_financial_fact_mutation(self):
+        execution = self._create_refund_execution_for_database_guard(
+            "refund-db-immutable-facts"
+        )
+        mutations = (
+            ("amount_minor_units", 2600),
+            ("currency", "USD"),
+            ("original_transaction_id", "replacement-original-txn"),
+        )
+        for column, value in mutations:
+            with self.subTest(column=column):
+                with self.assertRaises(DatabaseError):
+                    with transaction.atomic():
+                        with connection.cursor() as cursor:
+                            cursor.execute(
+                                f"UPDATE commerce_refundexecution SET {column} = %s WHERE id = %s",
+                                [value, str(execution.pk)],
+                            )
+                execution.refresh_from_db()
+                self.assertEqual(getattr(execution, column), {
+                    "amount_minor_units": 2500,
+                    "currency": "AFN",
+                    "original_transaction_id": self.attempt.provider_transaction_id,
+                }[column])
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_refund_execution_provider_reference_is_write_once(self):
+        execution = self._create_refund_execution_for_database_guard(
+            "refund-db-provider-reference"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_refundexecution SET provider_refund_transaction_id = %s WHERE id = %s",
+                ["verified-refund-txn-001", str(execution.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundexecution SET provider_refund_transaction_id = %s WHERE id = %s",
+                        ["attacker-replacement-txn", str(execution.pk)],
+                    )
+        execution.refresh_from_db()
+        self.assertEqual(
+            execution.provider_refund_transaction_id, "verified-refund-txn-001"
+        )
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_refund_execution_terminal_records_are_immutable(self):
+        execution = self._create_refund_execution_for_database_guard(
+            "refund-db-terminal-record"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_refundexecution SET status = %s, completed_at = CURRENT_TIMESTAMP WHERE id = %s",
+                [RefundExecution.Status.SUCCEEDED, str(execution.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundexecution SET provider_message = %s WHERE id = %s",
+                        ["attempted historical rewrite", str(execution.pk)],
+                    )
+        execution.refresh_from_db()
+        self.assertEqual(execution.status, RefundExecution.Status.SUCCEEDED)
+
+
+    @skipUnless(connection.vendor == "postgresql", "PostgreSQL trigger enforcement only")
+    def test_database_rejects_invalid_refund_execution_state_transition(self):
+        execution = self._create_refund_execution_for_database_guard(
+            "refund-db-invalid-transition"
+        )
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE commerce_refundexecution SET status = %s WHERE id = %s",
+                [RefundExecution.Status.UNKNOWN, str(execution.pk)],
+            )
+        with self.assertRaises(DatabaseError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "UPDATE commerce_refundexecution SET status = %s WHERE id = %s",
+                        [RefundExecution.Status.REJECTED, str(execution.pk)],
+                    )
+        execution.refresh_from_db()
+        self.assertEqual(execution.status, RefundExecution.Status.UNKNOWN)
