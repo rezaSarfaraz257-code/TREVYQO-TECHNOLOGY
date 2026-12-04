@@ -5,6 +5,8 @@ const sellerEmail = process.env.E2E_SELLER_EMAIL ?? "seller.e2e@example.test";
 const sellerPassword = process.env.E2E_SELLER_PASSWORD ?? "TrevYqo-E2E-Seller-Password-91!";
 const buyerEmail = process.env.E2E_BUYER_EMAIL ?? "buyer.e2e@example.test";
 const buyerPassword = process.env.E2E_BUYER_PASSWORD ?? "TrevYqo-E2E-Buyer-Password-91!";
+const mobileBuyerEmail = process.env.E2E_MOBILE_BUYER_EMAIL ?? "buyer.mobile.e2e@example.test";
+const mobileBuyerPassword = process.env.E2E_MOBILE_BUYER_PASSWORD ?? "TrevYqo-E2E-Mobile-Buyer-Password-91!";
 const productTitle = "E2E Acceptance Product";
 
 function uniqueEmail(workerIndex: number) {
@@ -139,11 +141,12 @@ test("buyer checkout fails closed without HesabPay credentials and order remains
 });
 
 test("buyer can request refund and download an authorized digital asset", async ({ page, browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "chromium", "Mutates a shared seeded refund fixture; run once per isolated CI database.");
-  await signIn(page, buyerEmail, buyerPassword);
+  const isMobileProject = testInfo.project.name === "mobile-chromium";
+  const paidOrderTitle = isMobileProject ? "E2E Paid Download Mobile" : "E2E Paid Download";
+  await signIn(page, isMobileProject ? mobileBuyerEmail : buyerEmail, isMobileProject ? mobileBuyerPassword : buyerPassword);
   await page.getByRole("button", { name: "Orders", exact: true }).click();
 
-  const paidOrder = page.locator("article").filter({ hasText: "E2E Paid Download" });
+  const paidOrder = page.locator("article").filter({ hasText: paidOrderTitle });
   await expect(paidOrder).toBeVisible();
   await paidOrder.getByLabel("Reason for refund").fill("The test fixture refund request is for acceptance verification.");
 
@@ -234,16 +237,16 @@ test("buyer can request refund and download an authorized digital asset", async 
   const file = await download;
   expect(file.suggestedFilename()).toBe("e2e-acceptance.txt");
 
-  const purchase = await page.evaluate(async () => {
+  const purchase = await page.evaluate(async (title: string) => {
     const token = localStorage.getItem("trevyqo_access");
     const headers = { Authorization: `Bearer ${token}` };
     const ordersResponse = await fetch("http://127.0.0.1:8000/api/v1/orders/?role=buyer", { headers });
     const orders = await ordersResponse.json();
-    const order = orders.results.find((item: { item_title: string }) => item.item_title === "E2E Paid Download");
+    const order = orders.results.find((item: { item_title: string }) => item.item_title === title);
     const assetsResponse = await fetch(`http://127.0.0.1:8000/api/v1/orders/${order.id}/assets/`, { headers });
     const assets = await assetsResponse.json();
     return { orderId: order.id, assetId: assets[0].id };
-  });
+  }, paidOrderTitle);
 
   const outsiderContext = await browser.newContext();
   const outsiderPage = await outsiderContext.newPage();
