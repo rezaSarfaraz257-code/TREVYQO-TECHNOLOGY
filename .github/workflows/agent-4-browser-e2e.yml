@@ -1,6 +1,8 @@
 name: Agent 4 Browser E2E
 
 on:
+  push:
+    branches: ["agent-2/**", "agent-4/**", "completion/**", "phase12/**"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
