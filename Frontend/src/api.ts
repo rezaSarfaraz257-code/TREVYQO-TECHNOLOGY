@@ -87,8 +87,48 @@ const API_BASE_URL = (
 const ACCESS_KEY = "trevyqo_access";
 const REFRESH_KEY = "trevyqo_refresh";
 
+// Keep the current tab functional when browser storage is blocked (private mode,
+// embedded webviews, or restrictive privacy settings). Persistence is best-effort;
+// tokens remain in memory only until the page is closed in that case.
+const volatileTokens = new Map<string, string>();
+
+function readToken(key: string): string | null {
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (stored) {
+      volatileTokens.set(key, stored);
+      return stored;
+    }
+    // Storage is available and explicitly has no credential: do not resurrect
+    // a stale in-memory token that may have been cleared by another tab.
+    volatileTokens.delete(key);
+    return null;
+  } catch {
+    // Fall back to the in-memory session only when storage itself is unavailable.
+    return volatileTokens.get(key) ?? null;
+  }
+}
+
+function writeToken(key: string, value: string) {
+  volatileTokens.set(key, value);
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Authentication remains usable for this tab, but will not survive reload.
+  }
+}
+
+function removeToken(key: string) {
+  volatileTokens.delete(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // The in-memory credential is still cleared.
+  }
+}
+
 export function hasSession() {
-  return Boolean(localStorage.getItem(ACCESS_KEY) && localStorage.getItem(REFRESH_KEY));
+  return Boolean(readToken(ACCESS_KEY) && readToken(REFRESH_KEY));
 }
 
 let sessionGeneration = 0;
@@ -97,15 +137,15 @@ let refreshInFlight: { generation: number; promise: Promise<string | null> } | n
 export function clearSession() {
   sessionGeneration += 1;
   refreshInFlight = null;
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  removeToken(ACCESS_KEY);
+  removeToken(REFRESH_KEY);
 }
 
 function saveTokens(tokens: { access: string; refresh: string }) {
   sessionGeneration += 1;
   refreshInFlight = null;
-  localStorage.setItem(ACCESS_KEY, tokens.access);
-  localStorage.setItem(REFRESH_KEY, tokens.refresh);
+  writeToken(ACCESS_KEY, tokens.access);
+  writeToken(REFRESH_KEY, tokens.refresh);
 }
 
 function clearSessionIfCurrent(generation: number) {
@@ -118,7 +158,7 @@ function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight?.generation === generation) return refreshInFlight.promise;
 
   const promise = (async () => {
-    const refresh = localStorage.getItem(REFRESH_KEY);
+    const refresh = readToken(REFRESH_KEY);
     if (!refresh) return null;
     const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
       method: "POST",
@@ -136,8 +176,8 @@ function refreshAccessToken(): Promise<string | null> {
       clearSessionIfCurrent(generation);
       return null;
     }
-    localStorage.setItem(ACCESS_KEY, payload.access);
-    if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
+    writeToken(ACCESS_KEY, payload.access);
+    if (payload.refresh) writeToken(REFRESH_KEY, payload.refresh);
     return payload.access;
   })();
 
@@ -155,10 +195,10 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const access = localStorage.getItem(ACCESS_KEY);
+  const access = readToken(ACCESS_KEY);
   if (access) headers.set("Authorization", `Bearer ${access}`);
   let response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
-  if (response.status === 401 && retry && localStorage.getItem(REFRESH_KEY)) {
+  if (response.status === 401 && retry && readToken(REFRESH_KEY)) {
     const renewed = await refreshAccessToken();
     if (renewed) {
       headers.set("Authorization", `Bearer ${renewed}`);
@@ -264,8 +304,8 @@ export function startPayment(orderId: string, idempotencyKey: string) {
   });
 }
 
-export function getOrderAssets(orderId: string) {
-  return request<DigitalAsset[]>(`/orders/${orderId}/assets/`);
+export function getOrderAssets(orderId: string, signal?: AbortSignal) {
+  return request<DigitalAsset[]>(`/orders/${orderId}/assets/`, { signal });
 }
 
 export async function downloadAsset(orderId: string, assetId: string, filename: string) {
@@ -392,7 +432,7 @@ export interface RefundRequest {
   reviewed_at: string | null;
   review_note: string;
   provider_refund_executed: boolean;
-  execution_status: string | null;
+  execution_status: "executing" | "succeeded" | "rejected" | "unknown" | null;
   provider_refund_transaction_id: string | null;
 }
 
@@ -467,6 +507,69 @@ export function removeOrganizationMembership(organizationId: number, membershipI
   return request<void>(
     `/organizations/${organizationId}/memberships/${membershipId}/`,
     { method: "DELETE" },
+  );
+}
+
+export interface Plan {
+  code: string;
+  name: string;
+  monthly_price_minor_units: number;
+  currency: string;
+  entitlements: Record<string, unknown>;
+}
+
+export interface OrganizationSubscription {
+  id: number;
+  plan_code: string;
+  plan_name: string;
+  status: "incomplete" | "trialing" | "active" | "past_due" | "suspended" | "canceled" | "expired" | string;
+  current_period_end: string | null;
+  created_at: string;
+}
+
+export interface SubscriptionEvent {
+  id: number;
+  event_type: string;
+  source: string;
+  from_status: string;
+  to_status: string;
+  from_plan_code: string | null;
+  to_plan_code: string | null;
+  created_at: string;
+}
+
+export interface OrganizationAuditEvent {
+  id: number;
+  actor_id: number | null;
+  action: string;
+  target_type: string;
+  target_id: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export function getPlans(signal?: AbortSignal) {
+  return request<Page<Plan>>("/plans/", { signal });
+}
+
+export function getOrganizationSubscription(organizationId: number, signal?: AbortSignal) {
+  return request<OrganizationSubscription>(
+    `/organizations/${organizationId}/subscription/`,
+    { signal },
+  );
+}
+
+export function getSubscriptionEvents(organizationId: number, signal?: AbortSignal) {
+  return request<Page<SubscriptionEvent>>(
+    `/organizations/${organizationId}/subscription/events/`,
+    { signal },
+  );
+}
+
+export function getOrganizationAuditEvents(organizationId: number, signal?: AbortSignal) {
+  return request<Page<OrganizationAuditEvent>>(
+    `/organizations/${organizationId}/audit-events/`,
+    { signal },
   );
 }
 
