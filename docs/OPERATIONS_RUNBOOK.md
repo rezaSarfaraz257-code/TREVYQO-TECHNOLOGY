@@ -137,104 +137,52 @@ These commands produce read-only diagnostic reports. Review unresolved payment a
 
 ## 6. PostgreSQL backup procedure
 
-Use managed PostgreSQL automated backups and point-in-time recovery where available. Set and document the recovery point objective (RPO), recovery time objective (RTO), retention, encryption, and backup ownership with the provider.
+Use managed PostgreSQL automated backups and point-in-time recovery where available. Set and document the recovery point objective (RPO), recovery time objective (RTO), retention, encryption, and backup ownership with the provider. The repository utilities below provide an additional encrypted logical backup; they do not replace provider-managed PITR, scheduling, retention, or off-host replication.
 
-For an additional operator-controlled logical backup, use a trusted machine with an approved PostgreSQL client and a protected `PGPASSFILE` (mode `0600`) or provider-issued short-lived credential. Supply connection coordinates through libpq environment variables or a protected service definition. Do not put passwords or credential-bearing connection URIs in shell history, command arguments, CI logs, or process listings.
+Use a trusted Linux operator host with PostgreSQL client tools, age, GNU coreutils, and a protected libpq password file. Use separate least-privilege backup and restore roles. The scripts enforce a mode-0600 PGPASSFILE, mode-0700 backup directory, and stream the custom-format dump through age so no plaintext archive is written to disk.
 
 ```bash
-set -euo pipefail
-umask 077
-
-# Inject connection coordinates through a secret manager or protected shell.
-# PGPASSFILE must be mode 0600; never print its contents.
-export PGHOST="your-managed-postgres-host"
+export PGHOST="managed-postgres-host"
 export PGPORT="5432"
 export PGUSER="backup_operator"
 export PGDATABASE="trevyqo"
-export PGPASSFILE="/secure-secrets/trevyqo.pgpass"
+export PGPASSFILE="/run/secrets/trevyqo-backup.pgpass"
+export AGE_RECIPIENT="age1..."
+export BACKUP_DIR="/mnt/encrypted-backups/trevyqo"
+
 chmod 600 "$PGPASSFILE"
-
-# Use encrypted storage with restricted access.
-BACKUP_DIR="/secure-backups"
-mkdir -p "$BACKUP_DIR"
-BACKUP_FILE="$BACKUP_DIR/trevyqo-$(date -u +%Y%m%dT%H%M%SZ).dump"
-TEMP_BACKUP="$BACKUP_FILE.partial"
-trap 'rm -f "$TEMP_BACKUP" "$TEMP_BACKUP.sha256"' EXIT
-
-pg_dump --no-password --format=custom --no-owner --no-acl \
-  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
-  --dbname="$PGDATABASE" --file="$TEMP_BACKUP"
-test -s "$TEMP_BACKUP"
-pg_restore --list "$TEMP_BACKUP" >/dev/null
-sha256sum "$TEMP_BACKUP" > "$TEMP_BACKUP.sha256"
-
-# Publish only after dump and archive validation both succeed.
-mv "$TEMP_BACKUP" "$BACKUP_FILE"
-mv "$TEMP_BACKUP.sha256" "$BACKUP_FILE.sha256"
-trap - EXIT
+mkdir -m 700 -p "$BACKUP_DIR"
+bash scripts/qa/backup_postgres_encrypted.sh
 ```
 
-After creation:
+The backup script encrypts the custom-format dump as a stream and publishes the encrypted artifact with a SHA-256 sidecar only after the encryption pipeline succeeds. Store the backup mount encrypted at rest, restrict and audit access, and replicate approved artifacts off-host. The script does not configure provider backups, retention, remote replication, or PITR.
 
-- Confirm the command exited successfully and the file is non-empty.
-- Verify the checksum and store it separately from the backup.
-- Confirm the backup is encrypted at rest and access is audited.
-- Copy it to the approved off-site/independent backup location.
-- Record UTC time, source database identifier, backup object identifier, size, checksum, retention expiry, and operator.
-- Never treat a successful backup job as proof of recoverability; perform the restore drill below.
+Record UTC timestamp, artifact identifier, source database identifier and PostgreSQL version, encrypted artifact size/checksum, retention expiry, operator, and off-host replication reference. Never record connection strings, passwords, age identities, access keys, or secret values in evidence.
 
 ## 7. Isolated restore drill
 
-Perform a restore into a new, isolated, non-production PostgreSQL database. Never restore over production as part of a drill.
+Restore only into a fresh, disposable, isolated non-production PostgreSQL instance. Use a restore-only role with no production privileges. The script requires an exact host allow-list, an explicit RESTORE_ENVIRONMENT=non-production marker, a new database name with a trevyqo_restore_ or qa_restore_ prefix, and refuses existing targets. It verifies the checksum and encrypted archive before database mutation and streams decryption directly into pg_restore.
 
 ```bash
-set -euo pipefail
-
-# Inject isolated restore connection values securely; never point these at production.
-export PGHOST="isolated-restore-postgres-host"
+export BACKUP_FILE="/mnt/encrypted-backups/trevyqo/backup.dump.age"
+export AGE_IDENTITY="/run/secrets/trevyqo-backup.agekey"
+export PGHOST="isolated-restore-db.internal"
+export RESTORE_ALLOWED_HOST="isolated-restore-db.internal"
+export RESTORE_ENVIRONMENT="non-production"
 export PGPORT="5432"
 export PGUSER="restore_operator"
-export PGPASSFILE="/secure-secrets/trevyqo-restore.pgpass"
-chmod 600 "$PGPASSFILE"
-export RESTORE_DATABASE_NAME="trevyqo_restore_drill"
+export PGPASSFILE="/run/secrets/trevyqo-restore.pgpass"
+export PGDATABASE="trevyqo_restore_20261205"
 
-# Provision an empty database on the isolated restore instance.
-createdb --no-password --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
-  "$RESTORE_DATABASE_NAME"
-
-pg_restore --no-password --exit-on-error --no-owner --no-acl \
-  --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
-  --dbname="$RESTORE_DATABASE_NAME" "$BACKUP_FILE"
-
-# The password remains in PGPASSFILE; libpq uses it for this URL.
-# This URL points only to the isolated restore database.
-export DATABASE_URL="postgresql://${PGUSER}@${PGHOST}:${PGPORT}/${RESTORE_DATABASE_NAME}"
-
-# Run offline management checks only. DEBUG selects local non-S3 storage defaults;
-# do not start a web server or use this environment for a deployed service.
-export DJANGO_DEBUG="true"
-cd Backend
-
-python manage.py check
-python manage.py migrate --check
-python manage.py audit_commerce_state --format json --limit 1000
-python manage.py audit_financial_ledger --format json --limit 5000
+chmod 600 "$PGPASSFILE" "$AGE_IDENTITY"
+bash scripts/qa/restore_postgres_isolated.sh
 ```
 
-Do not run `check_launch_readiness` during a database-only restore drill unless every external integration is deliberately pointed at isolated test resources: its S3 probe writes and deletes a temporary object. If you run it in a separate infrastructure acceptance exercise, record missing S3, ClamAV, or HesabPay sandbox dependencies as limitations; do not add fake credentials or change the production gate to make the check appear green.
+After restore, run Django checks, migration consistency checks, and read-only commerce/ledger audits against the isolated database. Compare expected row counts and referential integrity for users, listings, orders, payment attempts/events, refunds, audit records, and ledger journals. Do not invoke external payment, email, webhook, payout, or other side effects during the drill.
 
-Validate the restored database independently:
+Record the exact backup identifier and timestamp, PostgreSQL source/target versions, restore start/end UTC times and duration, target instance identifier, observed RPO/RTO against owner-approved objectives, row counts, audit outcomes, discrepancies, operator, and evidence URI. Delete the isolated target only after evidence is retained and the owner approves cleanup.
 
-- Django starts and migrations are consistent.
-- Expected table and row counts are within the documented recovery window.
-- Foreign-key integrity and critical user, listing, order, payment, event, refund, and ledger records are present.
-- Ledger audit results are reviewed; investigate any integrity error.
-- Sample non-sensitive application reads work against the restored database.
-- No external payment, email, webhook, payout, or other side effect is triggered during the drill.
-
-Record source backup ID, source timestamp, restore start/end UTC times, duration, database target, operator, validation results, row-count comparison, issues, and evidence location. Delete the isolated restore only after evidence is retained and the owner approves cleanup.
-
-A restore drill is accepted only when the data and application checks pass and the measured RPO/RTO meet the targets approved by the service owner.
+The Python operations-script tests use isolated stub executables. They verify guardrails and streaming behavior; they are not a live PostgreSQL backup, real age interoperability test, or restore drill. A restore drill is accepted only when the real database restore and data/application integrity checks pass and measured RPO/RTO meet approved objectives.
 
 ## 8. Release, rollback, and incident handling
 
