@@ -45,6 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Exercise the exact source commit submitted by the PR.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
