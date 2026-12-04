@@ -66,19 +66,44 @@ class RefundStatusApiContractTests(TestCase):
         self.client.force_authenticate(user=self.buyer)
         self.url = f"/api/v1/orders/{self.order.id}/refunds/"
 
-    def create_refund(self, status_value=RefundRequest.Status.REQUESTED):
+    def create_order_payment(self, index):
+        order = Order.objects.create(
+            buyer=self.buyer,
+            seller=self.order.seller,
+            listing=self.order.listing,
+            item_title=self.order.item_title,
+            item_kind=self.order.item_kind,
+            unit_price_minor_units=self.order.unit_price_minor_units,
+            quantity=1,
+            currency=self.order.currency,
+            status=Order.Status.PAID,
+            idempotency_key=f"refund-order-{index:04d}",
+        )
+        payment = PaymentAttempt.objects.create(
+            order=order,
+            status=PaymentAttempt.Status.SUCCEEDED,
+            idempotency_key=f"refund-payment-{index:04d}",
+            amount_minor_units=order.total_minor_units,
+            currency=order.currency,
+            provider_transaction_id=f"provider-original-transaction-{index:04d}",
+        )
+        return order, payment
+
+    def create_refund(self, order=None, payment=None, status_value=RefundRequest.Status.REQUESTED, index=1):
+        order = order or self.order
+        payment = payment or self.payment
         reviewed = status_value in {
             RefundRequest.Status.APPROVED,
             RefundRequest.Status.REJECTED,
         }
         return RefundRequest.objects.create(
-            order=self.order,
-            payment_attempt=self.payment,
+            order=order,
+            payment_attempt=payment,
             requested_by=self.buyer,
             reviewed_by=self.buyer if reviewed else None,
             amount_minor_units=2500,
             currency="AFN",
-            idempotency_key="refund-request-0001",
+            idempotency_key=f"refund-request-{index:04d}",
             reason="The purchased item was not as described.",
             status=status_value,
             review_note="Reviewed by staff." if reviewed else "",
@@ -103,9 +128,9 @@ class RefundStatusApiContractTests(TestCase):
             RefundRequest.Status.REJECTED,
         ):
             with self.subTest(state=state):
-                RefundRequest.objects.filter(order=self.order).delete()
-                refund = self.create_refund(state)
-                response = self.client.get(self.url)
+                order, payment = self.create_order_payment(10 + len(state))
+                refund = self.create_refund(order, payment, state, 10 + len(state))
+                response = self.client.get(f"/api/v1/orders/{order.id}/refunds/")
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.data["id"], str(refund.id))
                 self.assertEqual(response.data["order_id"], str(self.order.id))
@@ -114,25 +139,25 @@ class RefundStatusApiContractTests(TestCase):
                 self.assertFalse(response.data["provider_refund_executed"])
 
     def test_execution_state_is_exposed_without_claiming_false_success(self):
-        refund = self.create_refund()
-        for state, transaction_id, expected_success in (
+        for index, (state, transaction_id, expected_success) in enumerate((
             (RefundExecution.Status.EXECUTING, None, False),
             (RefundExecution.Status.UNKNOWN, None, False),
             (RefundExecution.Status.REJECTED, None, False),
             (RefundExecution.Status.SUCCEEDED, "provider-refund-transaction-001", True),
-        ):
+        ), start=20):
             with self.subTest(state=state):
-                RefundExecution.objects.filter(refund_request=refund).delete()
+                order, payment = self.create_order_payment(index)
+                refund = self.create_refund(order, payment, index=index)
                 execution = RefundExecution.objects.create(
                     refund_request=refund,
                     actor=self.buyer,
                     status=state,
-                    original_transaction_id=self.payment.provider_transaction_id,
+                    original_transaction_id=payment.provider_transaction_id,
                     provider_refund_transaction_id=transaction_id,
                     amount_minor_units=2500,
                     currency="AFN",
                 )
-                response = self.client.get(self.url)
+                response = self.client.get(f"/api/v1/orders/{order.id}/refunds/")
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.data["execution_status"], execution.status)
                 self.assertEqual(response.data["provider_refund_executed"], expected_success)
