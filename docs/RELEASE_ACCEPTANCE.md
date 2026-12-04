@@ -755,3 +755,24 @@ The Browser E2E job completed setup, disposable PostgreSQL migrations, isolated 
 The latest run is a new exact-head failure after the earlier `9dd0ef...` tested code head; the intervening Agent 4 commit only updated QA documentation. The known application-level blockers remain: missing CORS allowance for `idempotency-key`, unverified refund route/response contract, and checkout's inability to reach the intended safe provider-configuration response. Issues #38 and #44 have been reopened with the reproduced evidence and owner-facing comments. Agent 4 must not patch Backend or Frontend runtime code to mask these defects.
 
 **Current release decision: NO-GO.** The successful static/security/operations workflows do not override the failing browser acceptance. Do not merge PR #35 or the integration candidate to `main`. Continue only with QA-owned acceptance harness, reproducibility, evidence and documentation work until application owners resolve the runtime blockers and a new exact-head browser run passes. No `main`, Backend runtime, Frontend runtime, or other-agent branch changes were made in this checkpoint.
+
+
+### Latest exact-head browser failure and security rerun — 2026-12-05
+
+Agent 4 branch exact HEAD: `69f4b9130a19c6b24ca1f391f8f01ed3fb0e3947` (documentation-only update relative to the tested application code). Exact push-event workflow evidence:
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Agent 4 Browser E2E | FAIL — 22 passed, 6 failed, 0 skipped | [run 47426269138](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47426269138); job 145367483219. |
+| Agent 4 Security | PASS — 4/4 jobs | [run 47426269289](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47426269289): Python dependency audit, JavaScript dependency audit, git-history secret scan and high-severity Bandit scan all succeeded. |
+
+Browser evidence artifact: ID `15890019390`, 15,730,234 bytes, SHA-256 `f502ac6358d4f882d5beb914f75b5525a5c2740ac41fb8090d69765472168be6`, retained until 2026-12-18. PostgreSQL 16 startup, migrations, isolated fixture seeding, query profiling, frontend production build, E2E dependency installation and Chromium installation all succeeded. The failures are in the browser journeys, not test-environment setup.
+
+#### Root-cause evidence from the completed job log
+
+1. **CORS / idempotency header remains a confirmed backend blocker (P1).** All three OPTIONS probes (orders, payments, refunds) return 200 and the expected origin/methods, but `Access-Control-Allow-Headers` remains `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; `idempotency-key` is absent. This is also consistent with the inspected `Backend/config/settings.py`, which defines `CORS_ALLOWED_ORIGINS` but does not explicitly extend `django-cors-headers`' allowed-header configuration. Agent 4 must not patch this Backend-owned runtime file; the backend owner must allow the exact header and add a regression test.
+2. **Checkout remains unverified and blocked by the same preflight (P1).** Desktop and mobile browser journeys display `Failed to fetch` instead of the intended safe `HesabPay merchant credentials are not configured.` response. Do not describe this as a successful fail-closed checkout: the request does not reach the expected application response.
+3. **Refund endpoint/contract remains blocked (P1).** For both desktop and mobile, the refund browser POST has `responseStatus:null`, no readable API response, and `net::ERR_FAILED`; the order card never transitions to `Refund request: requested`. Server logs also show a GET to `/api/v1/orders/{id}/refunds/` returning 404 before the POST attempt, indicating a route/contract mismatch that must be investigated alongside CORS. No refund request state or provider reversal is proven.
+4. These are the same three critical journey failures repeated across desktop and mobile, not six unrelated defects. The authorized digital-download assertion after the refund assertion was not reached, so this run does not provide end-to-end download authorization evidence for that journey.
+
+**Release decision remains NO-GO.** Security gates are green, but browser acceptance remains red with reproducible Backend/API contract blockers. Do not weaken the E2E assertions, change Backend/Frontend runtime code from the Agent 4 branch, or merge PR #35. Required next action is for the responsible application owners to fix CORS and refund routing/contracts, followed by a fresh exact-head desktop/mobile browser run. Production evidence gates recorded above remain outstanding. No application runtime files, `main`, or other-agent branches were changed by this update.
