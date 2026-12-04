@@ -43,9 +43,9 @@ A future payment integration must verify provider signatures, bind provider tran
 ## Deployment requirements and limitations
 
 - Set `PRIVATE_MEDIA_ROOT` to a dedicated directory outside `STATIC_ROOT` and outside any web-server public document root.
-- The current backend is a private local filesystem storage adapter. It is suitable for local development and tests, but a production deployment on ephemeral containers needs a persistent private volume or a private S3-compatible object-storage adapter before uploads are enabled. Do not expose the directory through Nginx, WhiteNoise, or a public media route.
+- The storage adapter supports local filesystem for development, a private S3-compatible backend for durable deployments, and a disabled fail-closed backend. Production defaults to `PRIVATE_ASSET_STORAGE_BACKEND=disabled`; the filesystem backend is rejected in production. To enable production digital delivery, configure `PRIVATE_ASSET_STORAGE_BACKEND=s3`, a dedicated private bucket, endpoint/region and least-privilege server-side credentials. The adapter disables public URLs and uses authenticated query signing internally; buyer downloads must still be authorized and streamed through Django. Do not expose a local media directory through Nginx, WhiteNoise, or a public media route.
 - Run the scanner in a worker environment that can access the same private storage and database as the web process.
-- Configure a scheduled worker to run the scan command continuously. Until ClamAV is available and a file is scanned clean, downloads remain blocked.
+- Configure a bounded scheduled worker with an explicit single-flight/overlap policy to run the scan command continuously. The command has per-asset database claim/lease protection, but that does not replace scheduler-level overlap prevention or queue-age alerts. Until ClamAV is available and a file is scanned clean, downloads remain blocked.
 - Add backup, retention, encryption-at-rest, storage lifecycle, malware signature update, and incident-response policies before production launch.
 - The 50 MiB limit and extension allowlist are application-level controls; production ingress/body limits must be configured consistently.
 
