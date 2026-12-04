@@ -581,3 +581,16 @@ Current integrated candidate HEAD: `6c0120eba6d86e94eef307bf6f1617db3b321bd7`.
 - The CI backup/restore script safety workflow uses stub tools and is not proof of a production recovery. No production restore, real provider transaction or live refund has been performed. Ledger fixtures in E2E are synthetic and explicitly not HesabPay sandbox evidence.
 
 **Decision: NO-GO / PRE-LAUNCH.** Do not merge PR #35 or temporary integration PR #53. Wait for exact-current-head Quality/QA/E2E completion, resolve the committed lockfile/`npm ci` gap, merge the backend fix through its owner, rerun acceptance on the resulting main-based release candidate, and obtain every external production acceptance item above.
+
+
+### Latest browser retry and current candidate — 2026-12-05
+
+- Candidate HEAD `6c0120eba6d86e94eef307bf6f1617db3b321bd7`, Browser run [47417761511](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417761511): **FAIL, 24 passed / 4 failed / 0 skipped**. The previous mobile seller fixture race was eliminated. Both desktop and mobile refund requests still returned HTTP 201 with no request failures. Four remaining failures were the public listing/detail and checkout journeys in desktop/mobile because the mobile listing title was a prefix match for the desktop listing's accessible button name.
+- QA-only fix: renamed the mobile listing fixture from `E2E Acceptance Product Mobile` to `Mobile E2E Acceptance Product` to eliminate the ambiguous substring match. No runtime code changed.
+- Latest candidate HEAD: `c843dc36368948d23932b121ee7415369fcfee0e`.
+- Exact-head Quality [run 47418346707](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346707): frontend typecheck/lint/build passed; backend and PostgreSQL jobs still running at report time.
+- Exact-head Security [run 47418346834](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346834): all four jobs passed.
+- Exact-head Browser [run 47418346764](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346764): fixture seed and PostgreSQL query profile passed; frontend build and browser acceptance were still pending/running at report time.
+- Exact-head QA operations [run 47418346743](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346743): pending; no pass claimed.
+
+**Decision remains NO-GO.** The exact latest browser result is not yet available. Even if all automated checks pass, do not merge the integrated PR until committed npm lockfiles/`npm ci` are supplied and all external production acceptance evidence is obtained. Issue #38 remains open pending fix merge to main and post-merge browser verification.
