@@ -734,3 +734,24 @@ PR #42 current HEAD at inspection: `b7d569e168b082f5e5f4ae11d530d652f5e47305`. T
 - Main branch protection / required checks, live HesabPay sandbox + signed webhook/replay, private R2/S3 and ClamAV EICAR, production-sourced isolated PostgreSQL restore and measured RPO/RTO, staging deployment and rollback, independent security review, financial reconciliation and accounting approval, and manual keyboard/accessibility acceptance remain without evidence.
 
 **Release decision: NO-GO.** Backend, frontend, PostgreSQL and automated security jobs passed on this QA HEAD, but browser acceptance is red and Issues #38/#44 have trace-confirmed open defects. External production gates remain unproven. No application runtime files, other agents' branches, or `main` were changed by this checkpoint update.
+
+
+### Latest exact-head revalidation — 2026-12-05 (supersedes earlier checkpoint status)
+
+Agent 4 branch `completion/agent-4-production-acceptance`, exact HEAD:
+`9b08de2a8f233622f6f7df671fbb36a1a6c1397a`.
+
+Current PR-event workflow evidence for that exact HEAD:
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 47424864212](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47424864212) |
+| Agent 4 Security | PASS | [run 47424864201](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47424864201) |
+| QA Operations scripts | PASS | [run 47424864227](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47424864227) |
+| Browser E2E | FAIL | [run 47424864414](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47424864414) |
+
+The Browser E2E job completed setup, disposable PostgreSQL migrations, isolated fixture seeding, query-count profiling, frontend production build, and browser installation successfully. The failure occurs in the actual Playwright browser journeys / axe checks. The genuine evidence artifact `agent-4-playwright-evidence` (artifact ID `15890420602`, 15,276,317 bytes; SHA-256 `96fb8ac926e25d34fa16f8a7e3e890c254b626b14df3b385e515d5e760d05d8b`) was uploaded successfully and is retained until 2026-12-18.
+
+The latest run is a new exact-head failure after the earlier `9dd0ef...` tested code head; the intervening Agent 4 commit only updated QA documentation. The known application-level blockers remain: missing CORS allowance for `idempotency-key`, unverified refund route/response contract, and checkout's inability to reach the intended safe provider-configuration response. Issues #38 and #44 have been reopened with the reproduced evidence and owner-facing comments. Agent 4 must not patch Backend or Frontend runtime code to mask these defects.
+
+**Current release decision: NO-GO.** The successful static/security/operations workflows do not override the failing browser acceptance. Do not merge PR #35 or the integration candidate to `main`. Continue only with QA-owned acceptance harness, reproducibility, evidence and documentation work until application owners resolve the runtime blockers and a new exact-head browser run passes. No `main`, Backend runtime, Frontend runtime, or other-agent branch changes were made in this checkpoint.
