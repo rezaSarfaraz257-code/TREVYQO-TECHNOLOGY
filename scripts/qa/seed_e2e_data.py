@@ -80,7 +80,7 @@ Order.objects.get_or_create(buyer=buyer, idempotency_key="e2e-seed-pending-order
     "quantity": 1, "currency": listing.currency, "status": Order.Status.AWAITING_PAYMENT,
 })
 mobile_listing, _ = Listing.objects.get_or_create(slug="e2e-acceptance-product-mobile", defaults={
-    "seller": mobile_seller_profile, "category": category, "title": "E2E Acceptance Product Mobile",
+    "seller": mobile_seller_profile, "category": category, "title": "Mobile E2E Acceptance Product",
     "summary": "Isolated mobile seller listing for browser tests.",
     "description": "This listing exists only in the disposable PostgreSQL E2E database.",
     "kind": Listing.Kind.DIGITAL_PRODUCT, "price_minor_units": 15000, "currency": "AFN",
