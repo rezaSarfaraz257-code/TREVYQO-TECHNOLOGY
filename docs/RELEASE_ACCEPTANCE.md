@@ -664,3 +664,27 @@ The synchronized candidate HEAD `af802a988165a13ddb57e37d118f88ef35052bdf` has n
 7. Manual keyboard accessibility review and signed finance/accounting ledger approval remain outstanding.
 
 Temporary verification PR [#53](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/53) remains open and unmerged. It is explicitly a CI verification vehicle and its description says it must not be merged. Agent 4 has not changed application runtime, other agents' branches, or `main`. Do not merge PR #53 or declare production readiness until each external gate is evidenced and approved by its owning party.
+
+
+### Latest Agent 4 branch-head regression — 2026-12-05
+
+Agent 4 branch HEAD: `bcd1ebad1b0fc880fedb827f6fc7bcb480223749`.
+
+| Workflow | Result | Exact-head evidence |
+|---|---|---|
+| Quality | PASS — 3/3 jobs | [run 47420338552](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420338552): backend/Django checks, frontend typecheck/lint/build, and PostgreSQL 16 migration/integration tests passed. |
+| Security | PASS — 4/4 jobs | [run 47420338637](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420338637): high-severity Python static scan, JavaScript and Python dependency audits, and Git history secret scan passed. |
+| QA operations | PASS — 2/2 jobs | [run 47420338536](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420338536): backup/restore script safety and production DB fail-closed tests passed. |
+| Browser E2E | FAIL — 22 passed, 6 failed, 0 skipped | [run 47420327527](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420327527), exact branch-head push run. Desktop and mobile projects both execute the newly isolated refund/download journey; fixture setup, PostgreSQL, and production frontend build completed. Evidence artifact [15886896006](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420327527/artifacts/15886896006), SHA-256 `e48a61152f21217c39696c6e100463fa7242941ab9e609cfc507eaa80d4a26e3`. |
+
+#### Browser failure diagnosis
+
+The six failures are the same three application-contract failures in both Chromium projects:
+
+1. **CORS preflight:** OPTIONS returned HTTP 200 and the expected origin/method, but `Access-Control-Allow-Headers` omitted `idempotency-key` on order, payment and refund endpoints. The browser-level probe therefore rejects the authenticated mutation before it reaches the view. This is an application-owned CORS configuration defect; Agent 4 did not edit runtime settings.
+2. **Checkout fail-closed UI:** the test expected the explicit missing-HesabPay-credentials response, but the browser received `Failed to fetch`. This is consistent with the preflight/header rejection and must be rerun after the application owner fixes CORS; it is not evidence that the intended fail-closed contract passed.
+3. **Refund request:** the diagnostic attachment records no POST response and browser `net::ERR_FAILED`; the server log shows OPTIONS 200 followed by the browser request failing before a refund response. The expected refund state is therefore unverified, not a confirmed refund failure or provider transaction.
+
+The new mobile fixture isolation itself worked: the mobile buyer authenticated, loaded its own paid order, and reached the refund flow. The independent desktop/mobile buyer/order/attempt/ledger fixtures no longer cause a shared-state skip. Do not weaken or skip these assertions to obtain a green suite. Application owners must add `idempotency-key` to the CORS allow-header configuration, preserve the existing default headers, add/retain an OPTIONS regression test, and then rerun the exact-head browser suite.
+
+**Release gate: NO-GO.** Although Quality, Security and QA operations passed on this exact head, browser acceptance is blocked. The external production gates listed above remain open. PR [#35](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/35) remains Draft/open/unmerged; no changes were made to `main`, other agents' branches, or application runtime files.
