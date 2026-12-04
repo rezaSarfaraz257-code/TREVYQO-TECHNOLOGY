@@ -123,7 +123,7 @@ export default function OrganizationWorkspace() {
       const activeOrganization = result.results.find((item) => item.id === activeId) ?? null;
       if (activeId !== null) {
         void loadWorkspaces(activeId);
-        if (activeOrganization?.role === "owner") void refreshMemberships(activeId);
+        if (activeOrganization) void refreshMemberships(activeId);
         else {
           membershipControllerRef.current?.abort();
           setMemberships([]);
@@ -362,7 +362,7 @@ export default function OrganizationWorkspace() {
                   setSelectedId(organizationId);
                   void loadWorkspaces(organizationId);
                   const nextOrganization = organizations.find((item) => item.id === organizationId);
-                  if (nextOrganization?.role === "owner") void refreshMemberships(organizationId);
+                  if (nextOrganization) void refreshMemberships(organizationId);
                   else {
                     membershipControllerRef.current?.abort();
                     setMemberships([]);
@@ -403,9 +403,9 @@ export default function OrganizationWorkspace() {
               </div>}
             </article>)}</div>}
       </div>}
-      {selected?.role === "owner" && <div className="seller-offers">
+      {selected && <div className="seller-offers">
         <div className="section-heading">
-          <div><h3>Members & access</h3><p className="muted">Owner-controlled membership and role administration</p></div>
+          <div><h3>Members & access</h3><p className="muted">Organization membership and role visibility</p></div>
           <button className="secondary-button" type="button" onClick={() => void refreshMemberships(selected.id)} disabled={membershipsLoading}>
             {membershipsLoading ? "Refreshing…" : "Refresh members"}
           </button>
@@ -419,20 +419,21 @@ export default function OrganizationWorkspace() {
               </div>
               <div className="form-row">
                 <label>Role
-                  <select value={member.role} disabled={member.role === "owner" || membershipBusyId === member.id}
+                  <select value={member.role} disabled={selected.role !== "owner" || member.role === "owner" || membershipBusyId === member.id}
                     onChange={event => void changeMembershipRole(member, event.target.value as "admin" | "member")}>
+                    <option value="owner">Owner</option>
                     <option value="admin">Administrator</option>
                     <option value="member">Member</option>
                   </select>
                 </label>
-                <button className="secondary-button" type="button"
+                {selected.role === "owner" && <button className="secondary-button" type="button"
                   disabled={membershipBusyId === member.id || (member.role === "owner" && visibleMemberships.filter(item => item.role === "owner").length <= 1)}
                   onClick={() => void removeMembership(member)}>
                   {membershipBusyId === member.id ? "Updating…" : "Remove member"}
-                </button>
+                </button>}
               </div>
             </article>)}</div>}
-        <p className="muted">The backend enforces owner-only changes and prevents removal or demotion of the final owner. Invitations are not available because no invitation API is exposed.</p>
+        <p className="muted">All members can view membership and roles. Only owners can change roles or remove members; the backend prevents removal or demotion of the final owner. Invitations are not available because no invitation API is exposed.</p>
       </div>}
       {selected && ["owner", "admin"].includes(selected.role) && <section className="seller-offers" aria-busy={controlPlaneLoading}>
         <div className="section-heading"><div><h3>Subscription & access</h3><p className="muted">Read-only billing lifecycle and plan entitlements</p></div></div>
