@@ -83,6 +83,8 @@ jobs:
         env:
           E2E_SELLER_EMAIL: "seller.e2e@example.test"
           E2E_SELLER_PASSWORD: "TrevYqo-E2E-Seller-Password-91!"
+          E2E_MOBILE_SELLER_EMAIL: "seller.mobile.e2e@example.test"
+          E2E_MOBILE_SELLER_PASSWORD: "TrevYqo-E2E-Mobile-Seller-Password-91!"
           E2E_BUYER_EMAIL: "buyer.e2e@example.test"
           E2E_BUYER_PASSWORD: "TrevYqo-E2E-Buyer-Password-91!"
           E2E_MOBILE_BUYER_EMAIL: "buyer.mobile.e2e@example.test"
