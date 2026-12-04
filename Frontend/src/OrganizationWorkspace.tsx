@@ -229,15 +229,7 @@ export default function OrganizationWorkspace() {
   const visibleMemberships = membershipOrganizationId === selectedId ? memberships : [];
 
   useEffect(() => {
-    if (!selected || !["owner", "admin"].includes(selected.role)) {
-      setPlans([]);
-      setSubscription(null);
-      setSubscriptionEvents([]);
-      setAuditEvents([]);
-      setControlPlaneError(null);
-      setControlPlaneLoading(false);
-      return;
-    }
+    if (!selected || !["owner", "admin"].includes(selected.role)) return;
     const controller = new AbortController();
     const organizationId = selected.id;
     setControlPlaneLoading(true);
