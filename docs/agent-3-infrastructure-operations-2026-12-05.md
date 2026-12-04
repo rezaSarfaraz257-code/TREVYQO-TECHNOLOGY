@@ -6,7 +6,7 @@
 - Base branch: `main`
 - Inspected base SHA: `e50acf7bf535b40cfdd3722243a407432247bd45`
 - Work branch: `completion/agent-3-infrastructure-release-20261205`
-- Ownership: infrastructure/deployment/operations documentation only. No application business logic, frontend, E2E, or Agent 4 acceptance workflow files are changed by this audit.
+- Ownership: infrastructure/deployment/operations documentation only, including the README's deployment and private-storage contract. No application business logic, frontend, E2E, or Agent 4 acceptance workflow files are changed by this audit.
 - Release posture: **NO-GO / PRE-LAUNCH** until the external acceptance gates below have real evidence.
 
 ## Repository inspection
@@ -108,11 +108,12 @@ Required owner action:
 
 ## Open pull requests and coordination
 
-At initial inspection the open PR search returned:
-- PR #42 — Agent 2 frontend experience.
-- PR #41 — Agent 2 frontend refresh resilience.
-- PR #35 — Agent 4 production acceptance / E2E / security and recovery gates; its latest recorded browser acceptance in the PR description is failing and remains NO-GO.
-No existing open Agent 3 infrastructure-release PR was present. This branch is created from the inspected `main` SHA and does not rewrite or modify the other agents' branches.
+At initial inspection, PRs #41 and #42 were the Agent 2 frontend work and PR #35 was Agent 4's production acceptance / E2E / security and recovery work. The current coordination snapshot is:
+- PR #35 — Agent 4 production acceptance / E2E / security and recovery gates (open Draft; browser and external release gates remain NO-GO).
+- PR #45 — this Agent 3 infrastructure documentation audit (open Draft; external infrastructure gates remain blocked).
+- PR #46 — Agent 2 frontend release integration (open Draft).
+- PR #47 — Agent 1 backend CORS/refund release blockers (open; application-owned work).
+This branch remains based on the inspected `main` SHA and does not rewrite or modify other agents' branches. Its README change only corrects the operational statement that could imply private storage was already active.
 
 ## Gate summary
 
