@@ -720,6 +720,7 @@ function SellerStudio({
   const [ledgerSummary, setLedgerSummary] = useState<SellerLedgerSummary | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
   const [assetErrors, setAssetErrors] = useState<Record<number, string>>({});
+  const [assetLoading, setAssetLoading] = useState<Record<number, boolean>>({});
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshLedger = useCallback(async () => {
@@ -776,12 +777,19 @@ function SellerStudio({
     listings.filter((listing) => listing.kind === "digital_product")
       .forEach((listing) => {
         if (!assets[listing.id]) {
+          setAssetLoading((current) => ({ ...current, [listing.id]: true }));
           void getListingAssets(listing.id)
             .then((result) => {
-              if (active) setAssets((current) => ({ ...current, [listing.id]: result }));
+              if (active) {
+                setAssets((current) => ({ ...current, [listing.id]: result }));
+                setAssetErrors((current) => { const next = { ...current }; delete next[listing.id]; return next; });
+              }
             })
             .catch((reason: unknown) => {
               if (active) setAssetErrors((current) => ({ ...current, [listing.id]: messageOf(reason) }));
+            })
+            .finally(() => {
+              if (active) setAssetLoading((current) => ({ ...current, [listing.id]: false }));
             });
         }
       });
@@ -833,6 +841,7 @@ function SellerStudio({
 
   async function refreshAssets(listingId: number) {
     setBusy(true);
+    setAssetLoading((current) => ({ ...current, [listingId]: true }));
     try {
       const currentAssets = await getListingAssets(listingId);
       setAssets((current) => ({ ...current, [listingId]: currentAssets }));
@@ -842,6 +851,7 @@ function SellerStudio({
       setAssetErrors((current) => ({ ...current, [listingId]: messageOf(reason) }));
       onNotice({ kind: "error", message: `Unable to refresh private assets: ${messageOf(reason)}` });
     } finally {
+      setAssetLoading((current) => ({ ...current, [listingId]: false }));
       setBusy(false);
     }
   }
@@ -953,8 +963,9 @@ function SellerStudio({
             <span className="asset-status">{asset.original_filename}<small>{asset.scan_status.replaceAll("_", " ")}</small></span>
             {(listing.status === "draft" || listing.status === "rejected") && <button className="text-button" type="button" disabled={busy} onClick={() => void removeFile(listing.id, asset.id)}>Remove</button>}
           </div>)}
+          {assetLoading[listing.id] && <span className="muted" role="status" aria-live="polite">Loading private assets…</span>}
           {assetErrors[listing.id] && <div className="notice" role="alert"><strong>Private assets could not be loaded</strong><span>{assetErrors[listing.id]}</span></div>}
-          {(assets[listing.id] ?? []).length === 0 && !assetErrors[listing.id] && <span className="muted">No active private assets attached.</span>}
+          {!assetLoading[listing.id] && !assetErrors[listing.id] && (assets[listing.id] ?? []).length === 0 && <span className="muted">No active private assets attached.</span>}
         </div>}
         {(listing.status === "draft" || listing.status === "rejected") && <div className="seller-offer-actions">
           <button className="secondary-button" disabled={busy} onClick={() => setEditingListing(listing)}>Edit draft</button>
