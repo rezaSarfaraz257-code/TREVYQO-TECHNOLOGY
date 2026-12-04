@@ -2,7 +2,7 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Order, RefundRequest
+from .models import LedgerReversalEntry, Order, RefundRequest
 from .refund_services import (
     RefundWorkflowError,
     request_full_refund,
@@ -12,7 +12,54 @@ from .refund_services import (
 )
 
 
+def refund_execution_is_accounted(execution):
+    """Only report success when provider confirmation and its balanced reversal agree."""
+    if (
+        execution is None
+        or execution.status != "succeeded"
+        or not execution.provider_refund_transaction_id
+    ):
+        return False
+
+    reversal = getattr(execution, "reversal_journal", None)
+    if reversal is None or (
+        reversal.provider_refund_transaction_id != execution.provider_refund_transaction_id
+        or reversal.gross_minor_units != execution.amount_minor_units
+        or reversal.currency != execution.currency
+    ):
+        return False
+
+    refund = execution.refund_request
+    original = reversal.original_journal
+    if (
+        original.order_id != refund.order_id
+        or original.payment_attempt_id != refund.payment_attempt_id
+        or original.provider_transaction_id != execution.original_transaction_id
+        or original.gross_minor_units != execution.amount_minor_units
+        or original.currency != execution.currency
+    ):
+        return False
+
+    debit = 0
+    credit = 0
+    entries = reversal.entries.select_related("account").all()
+    found_entry = False
+    for entry in entries:
+        found_entry = True
+        if entry.amount_minor_units <= 0 or entry.account.currency != reversal.currency:
+            return False
+        if entry.side == LedgerReversalEntry.Side.DEBIT:
+            debit += entry.amount_minor_units
+        elif entry.side == LedgerReversalEntry.Side.CREDIT:
+            credit += entry.amount_minor_units
+        else:
+            return False
+
+    return found_entry and debit == credit == reversal.gross_minor_units
+
+
 def refund_payload(refund):
+    execution = getattr(refund, "execution", None)
     return {
         "id": str(refund.id),
         "order_id": str(refund.order_id),
@@ -23,9 +70,9 @@ def refund_payload(refund):
         "requested_at": refund.requested_at.isoformat(),
         "reviewed_at": refund.reviewed_at.isoformat() if refund.reviewed_at else None,
         "review_note": refund.review_note,
-        "provider_refund_executed": bool(getattr(getattr(refund, "execution", None), "status", None) == "succeeded"),
-        "execution_status": getattr(getattr(refund, "execution", None), "status", None),
-        "provider_refund_transaction_id": getattr(getattr(refund, "execution", None), "provider_refund_transaction_id", None),
+        "provider_refund_executed": refund_execution_is_accounted(execution),
+        "execution_status": getattr(execution, "status", None),
+        "provider_refund_transaction_id": getattr(execution, "provider_refund_transaction_id", None),
     }
 
 
@@ -109,7 +156,6 @@ class StaffRefundReviewView(APIView):
         return Response(refund_payload(refund))
 
 
-
 class StaffRefundExecuteView(APIView):
     permission_classes = [permissions.IsAdminUser]
 
@@ -132,12 +178,10 @@ class StaffRefundExecuteView(APIView):
             "refund_request_id": str(execution.refund_request_id),
             "execution_id": str(execution.id),
             "status": execution.status,
-            "provider_refund_executed": execution.status == "succeeded",
+            "provider_refund_executed": refund_execution_is_accounted(execution),
             "provider_refund_transaction_id": execution.provider_refund_transaction_id,
             "message": execution.provider_message,
         })
-
-
 
 
 class StaffRefundReconcileView(APIView):
@@ -156,7 +200,7 @@ class StaffRefundReconcileView(APIView):
         return Response({
             "execution_id": str(execution.id),
             "status": execution.status,
-            "provider_refund_executed": execution.status == "succeeded",
+            "provider_refund_executed": refund_execution_is_accounted(execution),
             "provider_refund_transaction_id": execution.provider_refund_transaction_id,
             "message": execution.provider_message,
         })
