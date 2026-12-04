@@ -594,3 +594,34 @@ Current integrated candidate HEAD: `6c0120eba6d86e94eef307bf6f1617db3b321bd7`.
 - Exact-head QA operations [run 47418346743](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346743): pending; no pass claimed.
 
 **Decision remains NO-GO.** The exact latest browser result is not yet available. Even if all automated checks pass, do not merge the integrated PR until committed npm lockfiles/`npm ci` are supplied and all external production acceptance evidence is obtained. Issue #38 remains open pending fix merge to main and post-merge browser verification.
+
+
+## Latest integrated-candidate acceptance update — 2026-12-05
+
+### Exact source and CI evidence
+
+- Latest `main`: `a17def1da840f5629b4952ab06b960708263ad19` (PR #47 merged). Main branch API reports `protected=false` and no required status checks. Required CI enforcement is therefore **not configured** at repository branch level; a green PR run is not a mandatory merge gate until branch protection/rulesets are enabled by a repository administrator.
+- Integrated candidate: `completion/agent-4-integrated-candidate-20261205`, HEAD `c843dc36368948d23932b121ee7415369fcfee0e`. Temporary verification PR [#53](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/53) remains open and explicitly must not be merged as a release. GitHub reports it mergeable. Candidate is based on prior main `32657029bf8790e2d331c9aa89168aea435eace9`; comparison against current main is diverged (candidate ahead 137, behind 1) because PR #47 was merged after the integration base was created. The PR merge base is the old main SHA; re-run the release suite on a freshly synchronized candidate before release.
+- Quality [run 47418346707](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346707): **PASS** on candidate HEAD. Backend: 237 tests, 0 failures, 10 skipped on SQLite. PostgreSQL 16: 237 tests, 0 failures, 0 skipped. The PostgreSQL run exercises the full suite, including tests skipped in the SQLite-only environment. Frontend typecheck, lint and production build passed.
+- Browser [run 47418346764](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346764): **PASS**, 28 passed, 0 failed, 0 skipped (48.3 seconds). The workflow built the production frontend, migrated and seeded disposable PostgreSQL 16, ran query profiling, executed Chromium + axe checks, and uploaded artifact [15884188400](https://api.github.com/repos/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/artifacts/15884188400), SHA-256 `2e1edc5256e97e2ef7c9904dad5cd87eb6d936605fa6e5afe354bb3799fc467`, retained until 2026-12-18.
+- Security [run 47418346834](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346834): **PASS**, four jobs: Python dependency audit, JavaScript high/critical audit, Gitleaks history scan, and high-severity Bandit.
+- QA operations [run 47418346743](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346743): **PASS**. Twelve backup/restore script safety tests and eight production DB fail-closed settings tests passed. The backup/restore job explicitly uses stub tools and does not perform a live database restore.
+
+### Defect closure verification
+
+- [Issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) is now **CLOSED** after owner PR #47 merged to main. Candidate browser suite passed CORS preflight and checkout/refund browser writes with the `Idempotency-Key` header. This is disposable CI evidence, not deployed-origin production evidence.
+- [Issue #44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44) is **CLOSED / NOT PLANNED**: GET 404 for an owned order without a refund request is the documented contract; actual refund POST issue was #38. The integrated browser suite passes the refund journey; the browser fixture uses synthetic ledger data and does not execute a real provider refund.
+- The earlier QA fixture race and ambiguous listing title were corrected only in QA-owned seed/test files. The final run on the resulting exact candidate head passes all 28 browser tests; no application runtime code was changed by Agent 4.
+
+### Remaining release blockers — decision remains NO-GO
+
+1. **Committed lockfiles are missing**: `Frontend/package-lock.json` and `e2e/package-lock.json` return 404. Quality and E2E workflows use `npm install`, and security workflow generates a temporary lockfile from exact manifest versions. This does not satisfy deterministic committed-lockfile `npm ci` acceptance. Owner: Frontend/dependency owner; Agent 4 must not author or guess the dependency lock graph.
+2. **Main branch required checks are not enforced**: GitHub reports `protected=false`, no required status contexts. Owner: repository administrator.
+3. **Candidate freshness**: main advanced to `a17def1...` after the candidate base `3265702...`; rebase/merge current main into a new release candidate and rerun all exact-head checks, without rewriting shared history. Owner: integration/release coordinator.
+4. **External provider**: no real HesabPay sandbox merchant transaction, webhook signature/replay test, provider refund, or provider-to-ledger reconciliation evidence. Owner: Payments/Backend + merchant account operator.
+5. **Private assets and malware**: no deployed private R2/S3 bucket policy/encryption/anonymous-denial evidence and no live ClamAV worker, fresh-definition health, EICAR quarantine, or fail-closed upload evidence. Owner: Infrastructure/Storage.
+6. **Disaster recovery**: no production-sourced isolated PostgreSQL restore, application-wide restore validation, ledger reconciliation after restore, key custody/retention evidence, or measured RPO/RTO. Stub tests and a disposable CI roundtrip are not production DR proof. Owner: Infrastructure/DBA.
+7. **Deployment and security operations**: no verified staging deployment tied to candidate SHA, TLS/host/health evidence, rollback execution, incident drill, monitoring alert validation, or independent security review. Owner: DevOps/SRE + Security.
+8. **Financial governance and accessibility**: no accounting approval or signed financial ledger reconciliation; automated axe passed but manual keyboard acceptance remains outstanding. Owner: Finance/Accounting + Accessibility reviewer.
+
+**Final decision: NO-GO / PRE-LAUNCH.** Automated candidate checks are now green, and issues #38/#44 are resolved/classified. Do not merge temporary PR #53 or declare production readiness until the candidate is synchronized with current main, committed lockfiles and `npm ci` are present, branch protection is configured, and every external release gate above has verifiable evidence. No live payment, refund, production restore, or production deployment is claimed.
