@@ -42,7 +42,7 @@ CI supplies an ephemeral PostgreSQL service, backend environment, and Playwright
 - The seeded paid order and balanced ledger are synthetic fixtures in a disposable database. They are not a real HesabPay payment, provider webhook, settlement, or refund.
 - The browser purchase test intentionally runs without merchant credentials and verifies the safe failure path. Real HesabPay sandbox payment/refund remains an external acceptance item.
 - Seller listing submission is moderation submission, not administrator publication.
-- The refund/download browser journey is skipped on mobile Chromium because it mutates the shared seeded paid-order fixture; mobile refund/download is not covered or passed.
+- Desktop and mobile Chromium use separate seeded buyer accounts, paid orders, payment attempts and ledger entries for the refund/download journey. Each browser project therefore exercises the mutating flow against its own disposable fixture without sharing state.
 - ClamAV/EICAR, production R2/S3, live Render behavior, and production backup retention/RPO/RTO are not proven by this suite.
 
 Playwright retains traces, screenshots, video and HTML/JUnit reports on failure. Do not place real credentials, personal data, tokens or payment information in test fixtures or artifacts.
