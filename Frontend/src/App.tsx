@@ -354,7 +354,7 @@ export default function App() {
       }
     });
     return () => { active = false; };
-  }, [view, orders, assetsByOrder, assetLoadingByOrder, assetErrorsByOrder]);
+  }, [view, orders, assetsByOrder, assetErrorsByOrder]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
