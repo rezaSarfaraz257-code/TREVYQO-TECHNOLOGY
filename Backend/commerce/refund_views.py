@@ -33,8 +33,23 @@ def refund_payload(refund):
 class OrderRefundRequestView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @staticmethod
+    def buyer_order_or_not_found(request, order_id):
+        # Deliberately scope the lookup to the authenticated buyer. A missing
+        # order and an order owned by somebody else share the same response.
+        return Order.objects.filter(id=order_id, buyer=request.user).first()
+
+    @staticmethod
+    def order_not_found_response():
+        return Response(
+            {"code": "order_not_found", "detail": "Order not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
     def post(self, request, order_id):
-        order = get_object_or_404(Order, id=order_id, buyer=request.user)
+        order = self.buyer_order_or_not_found(request, order_id)
+        if order is None:
+            return self.order_not_found_response()
         key = request.headers.get("Idempotency-Key", "").strip()
         try:
             refund, created = request_full_refund(
@@ -54,11 +69,21 @@ class OrderRefundRequestView(APIView):
         )
 
     def get(self, request, order_id):
-        order = get_object_or_404(Order, id=order_id, buyer=request.user)
+        order = self.buyer_order_or_not_found(request, order_id)
+        if order is None:
+            return self.order_not_found_response()
         try:
             refund = order.refund_request
         except RefundRequest.DoesNotExist:
-            return Response({"detail": "No refund request exists."}, status=404)
+            # Absence is a documented, intentional 404. The web client maps
+            # this exact detail to a null refund state; it is not an order 404.
+            return Response(
+                {
+                    "code": "refund_request_not_found",
+                    "detail": "No refund request exists.",
+                },
+                status=status.HTTP_404_NOT_FOUND,
+            )
         return Response(refund_payload(refund))
 
 
