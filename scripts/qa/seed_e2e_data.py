@@ -24,6 +24,7 @@ category, _ = Category.objects.get_or_create(slug="e2e-acceptance", defaults={"n
 seller, seller_profile = account("seller.e2e@example.test", "TrevYqo-E2E-Seller-Password-91!", "E2E Acceptance Seller", approved=True)
 buyer, _ = account("buyer.e2e@example.test", "TrevYqo-E2E-Buyer-Password-91!", "E2E Acceptance Buyer")
 mobile_buyer, _ = account("buyer.mobile.e2e@example.test", "TrevYqo-E2E-Mobile-Buyer-Password-91!", "E2E Mobile Acceptance Buyer")
+mobile_seller, mobile_seller_profile = account("seller.mobile.e2e@example.test", "TrevYqo-E2E-Mobile-Seller-Password-91!", "E2E Mobile Acceptance Seller", approved=True)
 
 subscription_org, _ = Organization.objects.get_or_create(
     slug="e2e-subscription-tenant",
@@ -32,6 +33,11 @@ subscription_org, _ = Organization.objects.get_or_create(
 Membership.objects.get_or_create(
     organization=subscription_org,
     user=seller,
+    defaults={"role": Membership.Role.OWNER},
+)
+Membership.objects.get_or_create(
+    organization=subscription_org,
+    user=mobile_seller,
     defaults={"role": Membership.Role.OWNER},
 )
 pro_plan, _ = Plan.objects.get_or_create(
@@ -72,6 +78,18 @@ Order.objects.get_or_create(buyer=buyer, idempotency_key="e2e-seed-pending-order
     "seller": seller_profile, "listing": listing, "item_title": "E2E Pending Order",
     "item_kind": listing.kind, "unit_price_minor_units": listing.price_minor_units,
     "quantity": 1, "currency": listing.currency, "status": Order.Status.AWAITING_PAYMENT,
+})
+mobile_listing, _ = Listing.objects.get_or_create(slug="e2e-acceptance-product-mobile", defaults={
+    "seller": mobile_seller_profile, "category": category, "title": "E2E Acceptance Product Mobile",
+    "summary": "Isolated mobile seller listing for browser tests.",
+    "description": "This listing exists only in the disposable PostgreSQL E2E database.",
+    "kind": Listing.Kind.DIGITAL_PRODUCT, "price_minor_units": 15000, "currency": "AFN",
+    "status": Listing.Status.PUBLISHED, "published_at": timezone.now(),
+})
+Order.objects.get_or_create(buyer=mobile_buyer, idempotency_key="e2e-seed-pending-order-mobile", defaults={
+    "seller": mobile_seller_profile, "listing": mobile_listing, "item_title": "E2E Pending Order Mobile",
+    "item_kind": mobile_listing.kind, "unit_price_minor_units": mobile_listing.price_minor_units,
+    "quantity": 1, "currency": mobile_listing.currency, "status": Order.Status.AWAITING_PAYMENT,
 })
 paid_order, _ = Order.objects.get_or_create(buyer=buyer, idempotency_key="e2e-seed-paid-order", defaults={
     "seller": seller_profile, "listing": listing, "item_title": "E2E Paid Download",
@@ -128,4 +146,4 @@ if not DigitalAsset.objects.filter(listing=listing, original_filename="e2e-accep
         file=ContentFile(b"TREVYQO isolated E2E digital delivery fixture.\n", name="e2e-acceptance.txt"),
         original_filename="e2e-acceptance.txt", size_bytes=48, scan_status=DigitalAsset.ScanStatus.READY,
     )
-print("Created disposable E2E seller, desktop/mobile buyers, listing, pending order, isolated desktop/mobile synthetic paid ledger fixtures, subscription entitlement fixture and ready digital asset. No provider transaction was performed.")
+print("Created disposable E2E desktop/mobile sellers and buyers, isolated seller listings and pending orders, isolated desktop/mobile synthetic paid ledger fixtures, subscription entitlement fixture and ready digital asset. No provider transaction was performed.")
