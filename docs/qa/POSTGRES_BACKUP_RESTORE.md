@@ -11,8 +11,8 @@ The scripts deliberately:
 - require an exact mode-0700 backup directory;
 - validate PostgreSQL port and identifier bounds;
 - encrypt the custom-format dump as a stream, avoiding plaintext archive files on disk;
-- verify the encrypted artifact by decrypting it into pg_restore --list through a pipe;
 - publish a SHA-256 sidecar for the final encrypted artifact;
+- on restore, verify the checksum and decrypt the artifact into pg_restore --list through a pipe before any database mutation;
 - require an explicit non-production restore marker and exact host allow-list;
 - reject unsafe or overlong restore database names and refuse existing targets;
 - validate the encrypted archive before any database mutation; and
@@ -37,7 +37,7 @@ mkdir -m 700 -p "$BACKUP_DIR"
 bash scripts/qa/backup_postgres_encrypted.sh
 ~~~
 
-The script streams pg_dump through age, validates the encrypted payload using pg_restore --list, and writes an encrypted custom-format archive plus checksum. No plaintext archive is written to a temporary file. Keep the mount encrypted at rest and replicate approved backups off-host; this script itself does not provide remote replication or retention.
+The backup script streams pg_dump through age and writes an encrypted custom-format archive plus checksum sidecar after the encryption pipeline succeeds. It does not have the private age identity and does not validate decryption or archive readability at backup time. The restore script performs checksum validation and decrypts the archive into pg_restore --list before creating the isolated target database. No plaintext archive is written to a temporary file. Keep the mount encrypted at rest and replicate approved backups off-host; this script itself does not provide remote replication or retention.
 
 ## Isolated restore
 
