@@ -1,0 +1,551 @@
+# TREVYQO Production Release Acceptance
+
+**Decision: NO-GO** pending browser, external production and operational evidence.  
+**Assessment date:** 2026-12-03 (latest verified CI evidence: 2026-12-01).  
+**Scope:** repository and GitHub Actions evidence visible during this assessment. No production secrets accessed and no live financial operation performed.
+
+## Evidence rules
+
+Record exact environment, release SHA, command/action, UTC timestamp, result and artifact URL. A workflow existing, a script exiting zero, a CI pass, or a written procedure is not proof of production capability. A skipped test remains unverified.
+
+## Repository baseline
+
+- Repository: rezaSarfaraz257-code/TREVYQO-TECHNOLOGY
+- Default branch: main
+- Main SHA when this acceptance branch was created: 02b592cd617e3ca62b8b7c7a887260012055923a
+- Historical Agent 4 branch: agent-4/devops-quality-production-readiness at 9b6403be36f036aaabef6cf1ecc5dcfaa03c9f90. It contains backup/restore, security, quality and QA operations workflows, scripts/qa and an Agent 4 audit. It is separate from the current acceptance branch and is not assumed integrated.
+- Latest visible main Quality run: 46516178505, conclusion success, SHA 02b592cd617e3ca62b8b7c7a887260012055923a. This is CI evidence only.
+- Main Quality workflow includes Django tests/checks, migration drift check, PostgreSQL migration/integration tests, frontend typecheck/lint/build. Full browser E2E and axe evidence was not present in the inspected main workflow.
+
+## Agent 4 branch execution evidence (not production acceptance)
+
+These runs validate the QA infrastructure in disposable CI environments. They do not establish production readiness.
+
+- Encrypted PostgreSQL 16 backup/restore drill: [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463), success. The job created a custom-format backup, encrypted it using an ephemeral age key, verified SHA-256, decrypted as a stream, restored into a new isolated database, and read back the seeded payload. It also verified that no plaintext dump artifact remained. This proves the isolated CI roundtrip only; it does not prove production backup retention, key custody, PITR, application-wide data reconciliation, ledger audit, or measured RPO/RTO.
+- QA operations safety: [run 46727563096](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727563096), success. ShellCheck, Bash syntax, stub-based fail-closed tests and production DB configuration tests passed. Stub tests are distinct from the real PostgreSQL CI roundtrip.
+- Dependency and history secret scans: [latest run 46731913592](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913592), success on current Agent 4 HEAD `45786d88ec6eca7a4db02eef49da937118ea81f6`. Python pip-audit, JavaScript npm audit (high/critical threshold), Gitleaks and high-severity Bandit passed on this SHA.
+- Browser E2E: initial Chromium install failure was traced to Playwright 1.57 running on Ubuntu 26.04 ([run 46726437722](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46726437722)); the runner is now Ubuntu 24.04. Latest current-HEAD run [46731913599](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913599) failed: 22 passed, 3 failed, 1 skipped. The disposable PostgreSQL and fixture seed/profile steps passed. Checkout and refund browser POSTs failed because the frontend's `Idempotency-Key` header is absent from the backend CORS allow-header list; see [P1 issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38), owning file `Backend/config/settings.py:152-154`. The application owner must fix this; Agent 4 did not modify runtime code.
+- Frontend bundle snapshot from the production Vite build: JavaScript 273.19 kB raw / 81.56 kB gzip; CSS 19.73 kB raw / 5.25 kB gzip. This is bundle-size evidence, not Lighthouse/Core Web Vitals acceptance. Browser navigation and API timing attachments are being added; DB query-count and load-test baselines are not yet verified.
+
+## Release gate ledger
+
+| Gate | Status | Evidence / blocker |
+|---|---|---|
+| Backend unit/API | Existing CI gate | Latest visible main Quality run passed; retain release-SHA artifact |
+| PostgreSQL migrations/integration | Existing CI gate | Workflow provisions PostgreSQL 16; no production DB acceptance |
+| Frontend typecheck/lint/build | Existing CI gate | Latest visible main Quality run passed |
+| Playwright critical journeys | FAIL — P1 BLOCKER | Current SHA run 46731913599: 22 passed, 3 failed, 1 skipped. Checkout and refund POSTs fail due to CORS rejecting `Idempotency-Key`; issue #38. |
+| Axe + manual keyboard | PARTIAL / PENDING | axe WCAG 2.2 AA scan is integrated in Playwright; signed manual keyboard review remains outstanding |
+| Dependency audit | PASS — CURRENT HEAD | Run 46731913592 on SHA 45786d8: pip-audit, npm high/critical audit and Bandit high-severity scan passed. |
+| Secret scan | PASS — CURRENT HEAD | Gitleaks history scan passed in run 46731913592 on SHA 45786d8. |
+| Tenant IDOR / permissions | PARTIAL / PENDING BROWSER CI | Existing backend authorization tests plus new browser membership/download IDOR cases; final latest browser run and full resource matrix still required |
+| HesabPay sandbox payment/refund | NOT VERIFIED | Browser tests use missing credentials to verify safe failure and synthetic ledger fixtures to test refund request UI; no real sandbox transaction or refund occurred |
+| Private R2/S3 storage | NOT VERIFIED IN PRODUCTION | CI placeholder config does not prove bucket privacy/encryption/policies |
+| ClamAV + EICAR | NOT VERIFIED IN PRODUCTION | Need real scanner connectivity, EICAR detection/quarantine and fail-closed proof in isolated non-prod |
+| Encrypted PostgreSQL backup | CI DRILL VERIFIED; PRODUCTION NOT VERIFIED | PostgreSQL 16 encrypted backup and isolated restore roundtrip passed in run 46727562463; production schedule, retention, key custody and PITR remain unverified |
+| Isolated restore + ledger validation | PARTIAL | Disposable PostgreSQL data roundtrip passed; application-wide restore smoke and ledger reconciliation after restore are not yet tested |
+| Render HTTPS/host/deployed SHA | EXTERNAL ACCEPTANCE REQUIRED | Verify actual service, TLS, redirects, headers, health/readiness |
+| RPO / RTO | NOT MEASURED | CI roundtrip duration is not a production RTO; measure using production backup and isolated restore timestamps |
+| Independent security review | PENDING | Signed report required |
+| Accounting approval | PENDING | Ledger/reconciliation/refund sign-off required |
+| Production secrets / live money | NOT TOUCHED | No secret access, live payment or refund performed |
+
+## External acceptance checklist
+
+### Render and HTTPS
+- [ ] Confirm service, custom domain, DNS and certificate chain.
+- [ ] Verify HTTPS redirect, HSTS, secure cookies, host allowlist, CORS and CSRF origins.
+- [ ] Confirm deployed commit SHA equals approved release candidate.
+- [ ] Capture liveness/readiness/health/API status, headers and redacted bodies.
+- [ ] Confirm rollback target and deployment logs.
+
+### PostgreSQL
+- [ ] Confirm managed version, TLS, private networking, least-privilege DB role and connection limits.
+- [ ] Verify automated backup schedule, retention, encryption at rest and separate key custody.
+- [ ] Verify migrations, pooling, monitoring and alerts.
+- [ ] Restore into an isolated DB; run application smoke and ledger audit; measure RPO/RTO.
+
+### Private Cloudflare R2 / S3
+- [ ] Bucket private; public access blocked.
+- [ ] Scoped credentials and least-privilege object actions.
+- [ ] TLS in transit and server-side encryption at rest.
+- [ ] Short-lived signed URLs only after authorization.
+- [ ] Test unauthorized reads, expiry/revocation, key rotation and lifecycle.
+
+### ClamAV
+- [ ] Verify service connectivity, version/signature freshness, ACL and timeout.
+- [ ] In isolated non-production, submit standard EICAR test file and prove detection/quarantine/rejection plus audit event.
+- [ ] Prove scanner unavailable/timeout fails closed and no asset is downloadable.
+- [ ] Never expose EICAR publicly or test against customer uploads.
+
+### HesabPay sandbox
+- [ ] Sandbox merchant onboarding approved; credentials only in secret manager.
+- [ ] Register exact webhook URL and verify authenticity/replay protection.
+- [ ] Record one real sandbox payment: provider reference, amount/currency, webhook, order state and ledger postings.
+- [ ] Record one sandbox refund: provider confirmation and exactly-once ledger reversal.
+- [ ] Test wrong amount/currency, duplicate webhook, invalid signature, timeout and late callback.
+- [ ] Keep live payments disabled pending separate approval. Do not perform live transactions during acceptance.
+
+### Governance
+- [ ] Independent security reviewer signs findings.
+- [ ] Accounting owner signs ledger/reconciliation/refund evidence.
+- [ ] Product owner signs critical journeys/accessibility.
+- [ ] Operations owner signs recovery and rollback readiness.
+
+## Recovery evidence template
+
+| Field | Value |
+|---|---|
+| Release SHA / environment | |
+| Backup ID and UTC timestamp | |
+| PostgreSQL version / source | |
+| Encryption algorithm / key reference (never key material) | |
+| Backup size / checksum / integrity command | |
+| Restore target and isolation proof | |
+| Restore start/end UTC and duration | |
+| Application smoke result | |
+| Critical record / row-count reconciliation | |
+| Ledger audit command and debit-credit result | |
+| Measured RPO / RTO | |
+| Operator / reviewer / artifact URL | |
+
+A script exit code alone is not recovery acceptance. Prove the restored application can read data and ledger invariants hold.
+
+## GO criteria
+
+GO only after all P0/P1 findings are fixed or formally risk-accepted by authorized owners; critical browser journeys pass on an isolated release candidate; tenant IDOR/permissions pass; dependency and secret scans have no unresolved critical/high finding; axe and keyboard checks pass; sandbox payment/refund evidence exists; private storage and malware-scan fail-closed behavior are proven; encrypted backup and isolated restore prove application and ledger integrity with measured RPO/RTO; Render deployed SHA/HTTPS/health are verified; and independent security plus accounting approvals are recorded.
+
+**Current recommendation: NO-GO.** Browser journeys, production storage/scanner, real sandbox payment/refund, independent restore drill, measured RPO/RTO and external approvals remain unverified.
+
+
+## Latest current-head verification — 2026-12-01
+
+Release candidate branch HEAD: `45786d88ec6eca7a4db02eef49da937118ea81f6`.
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46731913527](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913527): backend checks/tests, PostgreSQL migration/integration, frontend typecheck/lint/build succeeded. |
+| Security | PASS | [run 46731913592](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913592): pip-audit, npm audit, Gitleaks and Bandit succeeded. |
+| QA operations | PASS | [run 46731914179](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731914179). |
+| Browser E2E | FAIL | [run 46731913599](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46731913599): 22 passed, 3 failed, 1 skipped. Fixture seeding, PostgreSQL query profiling, frontend production build and browser setup succeeded. Checkout and refund POSTs failed with browser `Failed to fetch`; CORS preflight rejects `Idempotency-Key`. |
+| Encrypted PostgreSQL restore | PASS — EARLIER SHA | [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) passed on SHA `4f755135b7c9f57bf9f1f3bd574aba06865bb27b`, not the latest SHA. Treat as prior CI drill evidence, not current-head or production recovery approval. |
+
+### Open P1 application defect
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open. The application owner must preserve django-cors-headers defaults and add `idempotency-key` to the allowed headers, then add an OPTIONS regression test and rerun checkout/order/refund browser journeys. Exact suspected location: `Backend/config/settings.py:152-154`. Agent 4 has not changed application-owned runtime files.
+
+The release recommendation remains **NO-GO**. The current-head E2E failure alone blocks acceptance; all external production gates and independent approvals remain outstanding.
+
+
+## Follow-up QA hardening — 2026-12-03
+
+- Added an explicit real-browser CORS preflight regression test in `e2e/tests/critical-journeys.spec.ts`. It performs a cross-origin authenticated POST with `Idempotency-Key`; the expected response is the application's authentication rejection (HTTP 401), proving the browser preflight passed. This isolates the CORS failure from checkout UI behavior. The change is QA-only; it does not modify backend CORS configuration. The current PR head is `51f7b364d7dc159bc670aa164221cfffd0995ba7`. No Actions run has yet reported for this exact head, so this new test is **not yet CI-verified**.
+- The repository currently has no committed `Frontend/package-lock.json` or `e2e/package-lock.json`. Current workflows use `npm install`, so transitive dependency resolution is not fully reproducible. This is a QA supply-chain hardening gap; generate and commit reviewed lockfiles before replacing installs with `npm ci`. Agent 4 has not fabricated lockfile contents.
+- Issue #38 remains open and P1. The application owner must fix the CORS allow-header configuration. The previous browser run still shows 22 passed, 3 failed and 1 skipped; the new isolated preflight probe has not yet run in CI.
+
+**Current release recommendation remains NO-GO.** Do not merge this PR until the application defect is corrected and the full browser suite passes on a verified head. External acceptance gates remain outstanding.
+
+
+## CI verification on latest QA hardening head — 2026-12-03
+
+- Tested PR head: `e1fc5954be37820865207efda2589a4778dfa4fd` (GitHub pull-request merge ref resolved to `eaedd38189d498e7455ad8e2ce6c3d3db74e832b`).
+- Quality workflow [46957861234](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861234): **PASS**. Frontend typecheck/lint/build, backend tests/checks and PostgreSQL migration/integration jobs completed successfully.
+- Security workflow [46957860970](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957860970): **PASS**.
+- QA operations workflow [46957860984](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957860984): **PASS**.
+- Browser E2E workflow [46957861064](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861064): **FAIL — 22 passed, 5 failed, 1 skipped** across Chromium and mobile Chromium. The distinct failures were: (1) the explicit `Idempotency-Key` CORS preflight probe failed in both projects; (2) checkout failed in both projects with browser `Failed to fetch`, consistent with the same CORS blocker; and (3) the seeded paid-order refund journey did not reach its expected UI state after submit. The refund case is a separate unresolved browser/API acceptance failure; it must not be classified as a CORS-only failure without backend evidence. The skipped case is explicitly excluded from pass counts.
+- The browser workflow's PostgreSQL fixture seeding and query-profile steps completed; browser tests reached 22 passes but the overall job is not green. Full Playwright artifact: [artifact 15645864074](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46957861064).
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and P1. The CORS allow-header correction belongs to the backend owner; Agent 4 has not changed runtime code. Refund behavior likewise remains with the application owner unless evidence proves the E2E assertion itself is stale.
+
+**Decision remains NO-GO; PR #35 remains Draft.** Do not merge until issue #38 is fixed, refund behavior is investigated and the full browser suite passes on the latest PR head. Production external acceptance requirements above remain open.
+
+
+## Latest PR-head verification — 2026-12-03
+
+Tested Agent 4 PR head: `25843d70eec77d3b17ac4e0255ebb44bb13182fd`.
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46958667724](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667724): backend tests/checks, PostgreSQL migration/integration and frontend typecheck/lint/build passed. |
+| Security | PASS | [run 46958667760](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667760). |
+| QA operations | PASS | [run 46958667868](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667868). |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46958667798](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667798). PostgreSQL migrations, browser setup, production frontend build and fixture setup completed. |
+
+### Browser failure classification
+
+1. The explicit real-origin `Idempotency-Key` preflight probe failed in desktop and mobile Chromium with `Failed to fetch`. This confirms issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains an active P1 blocker; the required backend CORS allow-header change is outside Agent 4 ownership.
+2. Checkout failed in desktop and mobile Chromium with `Failed to fetch`, consistent with the same rejected preflight. The expected safe failure from missing HesabPay credentials was never reached.
+3. The seeded paid-order refund journey submitted but did not display `Refund request: requested`; the assertion timed out. This is a distinct unresolved application/API behavior and must not be treated as a CORS-only defect.
+4. One test was skipped and is not counted as a pass.
+
+The Playwright evidence artifact is [15647207213](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46958667798). No production secrets or live financial operations were used.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** Re-run the full browser suite after the backend owner resolves issue #38 and investigates the refund journey. Agent 4 remains restricted to QA/CI/scripts/release-documentation ownership; no runtime application files were changed.
+
+
+## Refund E2E diagnostics hardening — 2026-12-03
+
+The latest browser run [46959638047](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047) completed with **22 passed, 5 failed, 1 skipped**. Its Playwright artifact is [15647173144](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047/artifacts/15647173144).
+
+Failure evidence from the run:
+- The explicit CORS probe fails in Chromium and mobile Chromium with `Failed to fetch`.
+- Checkout also receives `Failed to fetch`, instead of reaching the expected safe missing-HesabPay-credentials response.
+- The refund UI remains in its submit state and never displays the requested status. This is an independent acceptance failure; the run does not yet prove whether the API rejected the request, returned a server error, or failed at the browser/network layer.
+
+Agent 4 added QA-only diagnostics to the refund journey. On the next run, it records the refund POST response status/body (bounded to 2,000 characters) or browser request-failure reason as a Playwright attachment. This does not alter application behavior, seed data, payment state, or runtime code. The diagnostics change has not yet been CI-verified.
+
+The latest CI run group on the previous HEAD:
+- Quality [46959638127](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638127): PASS.
+- Security [46959638059](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638059): PASS.
+- QA operations [46959638061](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638061): PASS.
+- Browser E2E [46959638047](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46959638047): FAIL.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and is application/backend-owned. Keep the release **NO-GO** and PR #35 Draft until the owning fixes land and the complete browser suite passes on the latest head.
+
+
+### Diagnostic capture refinement — 2026-12-03
+The refund test now records failed requests for both `OPTIONS` (preflight) and `POST`, including method and browser failure reason, as well as any POST HTTP status and bounded response body. This avoids losing the key signal when the browser blocks the POST before it is sent. The instrumentation is confined to Agent 4 E2E tests; no application code or shared fixtures were modified.
+
+Latest branch HEAD: `ff3365204998f6ad0cc4a9e933b9b121039d5b5d`. The diagnostic refinement has not yet been verified by CI. Issue #38 remains open/P1; PR #35 remains Draft and release decision remains **NO-GO**.
+
+
+## Latest diagnostic verification — 2026-12-03 (HEAD `4c7619746767a3f4bd7d2e526515944af4feb8cb`)
+
+- Quality [46961254435](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46961254435): **PASS** — frontend typecheck/lint/build, backend tests/Django checks and PostgreSQL migration/integration jobs succeeded.
+- Security [46961254328](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46961254328): **PASS**.
+- QA operations [46961254263](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46961254263): **PASS**.
+- Browser E2E [46961254302](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46961254302): **FAIL — 22 passed, 5 failed, 1 skipped**. The explicit CORS browser probe and checkout failed in desktop and mobile Chromium; the seeded refund request did not reach its requested UI state.
+- New refund diagnostics materially narrowed the refund failure: the browser observed no HTTP response for the refund POST (`responseStatus: null`) and recorded `net::ERR_FAILED`. Django logged the OPTIONS request with HTTP 200, but no corresponding POST reached the application. This is consistent with a browser preflight/response-header rejection; it does not establish a refund business-logic response or prove a server-side refund mutation occurred.
+- Browser artifact: [15647913595](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46961254302/artifacts/15647913595).
+- Added a further QA-only diagnostic to assert the actual `Access-Control-Allow-Origin`, `Access-Control-Allow-Headers` and `Access-Control-Allow-Methods` response headers for OPTIONS requests on order creation, payment initiation and refund endpoints, then retain the real browser POST probe. This test change is newer than the run above and is **not yet CI-verified**.
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and application-owned. No backend/runtime files were changed by Agent 4.
+
+**Decision remains NO-GO.** Keep PR #35 Draft until the owning CORS fix lands, refund flow is independently resolved, and all browser journeys pass on a verified latest head.
+
+
+
+## Current PR-head acceptance — 2026-12-03 (tested HEAD `86b8816d27e21c04adc77fd965c7b1aff6c92500`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46962615938](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615938): backend checks/tests, PostgreSQL migrations/integration, frontend typecheck, lint and production build all passed. |
+| Security | PASS | [run 46962615787](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615787): Python and JavaScript dependency audits, Gitleaks history scan and high-severity Bandit scan passed. |
+| QA operations | PASS | [run 46962615858](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615858): production DB fail-closed tests, backup/restore script safety tests, Bash syntax and ShellCheck passed. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46962615770](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615770); [artifact 15649234650](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46962615770/artifacts/15649234650). |
+
+### Confirmed browser blocker and diagnostic result
+
+The latest browser run successfully provisioned disposable PostgreSQL, applied migrations, seeded isolated fixtures, profiled list-query counts, built the production frontend and installed Playwright/Chromium. The browser test failures are not infrastructure setup failures.
+
+The explicit OPTIONS probe returned HTTP 200 and the expected allowed origin/methods, but the actual `Access-Control-Allow-Headers` value was:
+`accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+It does **not** contain `idempotency-key`. The assertion fails in desktop and mobile Chromium.
+
+Checkout consequently reports `Failed to fetch` in both projects instead of reaching the safe missing-HesabPay-credentials response.
+
+The refund diagnostic is now conclusive about the browser boundary: `responseStatus: null`, `responseBody: null`, and the refund POST records `net::ERR_FAILED`. No refund HTTP response reached Playwright and the UI did not transition to the requested state. The missing preflight allow-header is sufficient to explain the blocked browser POST; there is no evidence in this run that the refund business handler executed or mutated refund state. Therefore do not report this as a separately proven refund-business defect. Fix issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) in the backend-owned CORS configuration, then rerun the complete browser suite to expose any subsequent application-level behavior.
+
+### Scope and release decision
+
+- The latest commit tested above changes only `docs/RELEASE_ACCEPTANCE.md`; QA-owned code remains within the QA workflow, E2E, scripts and documentation paths.
+- All production secrets, live payment operations and production database systems remain untouched.
+- A green Quality/Security/QA-operations pipeline does not override the failed browser acceptance gate.
+- External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup retention and restore with measured RPO/RTO, manual keyboard review, independent security review and accounting approval remain unverified.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** The application owner must resolve issue #38; then the full desktop/mobile browser suite must pass on the new PR head before this QA change can be considered merge-ready.
+
+
+
+## Latest Agent 4 verification — 2026-12-03 (PR head `3c32450869a1b05794fc0952706395bcda54ea57`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46966610511](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46966610511): backend checks/tests, PostgreSQL migration/integration, frontend typecheck/lint/build passed. |
+| Security | PASS | [run 46966610560](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46966610560): dependency audits, Gitleaks and high-severity Bandit passed. |
+| QA operations | PASS | [run 46966610503](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46966610503): production DB fail-closed and backup/restore safety checks passed. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46966610513](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46966610513); [artifact 15652391936](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46966610513/artifacts/15652391936). |
+
+### Browser failure evidence
+
+- PostgreSQL service startup, migrations, fixture seeding, query profiling, production frontend build and Playwright installation all passed. The failures are in browser acceptance, not test-environment provisioning.
+- The dedicated real-origin OPTIONS probe returned HTTP 200 and allowed origin/methods, but `Access-Control-Allow-Headers` was `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; it omitted `idempotency-key`. The assertion failed in desktop and mobile Chromium.
+- Checkout failed in desktop and mobile Chromium with browser `Failed to fetch`; it did not reach the expected safe response for missing HesabPay credentials.
+- Refund submission still did not produce an HTTP response in the browser diagnostic (the earlier instrumented run showed `responseStatus: null` and `net::ERR_FAILED`, with OPTIONS observed but no POST at Django). The latest failure still does not prove the refund business handler ran or mutated refund state. Re-run after the CORS correction to determine whether a separate application-level refund issue remains.
+- The skipped test is not counted as a pass.
+
+### Ownership and decision
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1. The required `CORS_ALLOW_HEADERS` change belongs to the backend/application owner; Agent 4 has not changed runtime files. Current PR changed paths remain confined to Agent 4 QA workflows, scripts, E2E and QA/release documentation.
+
+Quality, security and QA-operations passing does not override the failed browser gate. External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup/restore with measured RPO/RTO, manual keyboard review, independent security review and accounting approval remain unverified.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** Resolve issue #38 and rerun the full desktop/mobile browser suite on the latest head before reconsidering merge readiness.
+
+
+## Latest PR-head verification — 2026-12-03 (HEAD `e0e8f3428ce2e921312e21ce6a36ffc3f937c661`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46968004165](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004165). |
+| Security | PASS | [run 46968003922](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968003922). |
+| QA operations | PASS | [run 46968004276](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004276). |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46968004294](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294). |
+
+### Latest failure detail
+
+The exact PR-head browser run confirms the OPTIONS response for `/api/v1/orders/` is HTTP 200 with the expected frontend origin and POST method, but its `Access-Control-Allow-Headers` is only `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; `idempotency-key` is absent. The dedicated assertion fails in Chromium and mobile Chromium. Checkout also fails to reach the expected safe missing-provider-credentials alert in both browser projects. The refund journey remains among the failures; no evidence in this run establishes that the refund handler executed or mutated state.
+
+The three non-browser workflows passed on this exact PR head. This does not satisfy release acceptance: browser checkout/order/refund journeys remain blocked by the application-owned P1 CORS defect tracked in [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). The backend owner must correct the allow-header configuration and add its server regression test; Agent 4 must not alter application runtime code.
+
+**Decision: NO-GO. PR #35 remains Draft.** Re-run the complete desktop/mobile browser suite after the owning fix. External production evidence listed above remains outstanding; do not claim production readiness or merge until all acceptance gates are satisfied.
+
+
+## Revalidation on latest QA documentation commit — 2026-12-03 (tested HEAD `100c2a7e7409beabfb06c0d1acb2dcfdbaf3957e`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46969090730](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090730). |
+| Security | PASS | [run 46969090806](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090806). |
+| QA operations | PASS | [run 46969090744](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090744). |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46969090779](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969090779). |
+
+### Revalidated findings
+
+- The exact browser run again returned HTTP 200 for the order OPTIONS probe but omitted `idempotency-key` from `Access-Control-Allow-Headers`; desktop and mobile preflight assertions failed.
+- Checkout returned the browser-visible alert `Failed to fetch` instead of the expected safe missing-HesabPay-credentials response in both projects. This confirms the browser request is blocked before the expected application response; it is not a successful checkout attempt.
+- During the refund journey, Django logged an OPTIONS request for the refund route followed by a `GET /api/v1/orders/{id}/refunds/` returning 404. The test's requested refund state was not observed. This is a new diagnostic observation only: it does not prove that a refund POST handler ran or that ledger/payment state changed. The application owner should verify whether the frontend's refund-state read endpoint is intended to exist and whether its route/method contract matches the API.
+- The 22 passing tests are useful coverage but do not offset the five critical journey failures or the one skipped test.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and backend-owned. Agent 4 changed only its QA acceptance record; no application runtime paths were modified.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** Resolve the application-owned CORS defect, investigate the refund read-route observation, and rerun desktop/mobile browser acceptance on the synchronized latest PR head. Production external evidence remains outstanding.
+
+
+## Agent 4 revalidation — 2026-12-03 (run 46969579946)
+
+- Quality: PASS ([run 46969579816](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579816)); backend checks/tests, PostgreSQL migration/integration and frontend typecheck/lint/build all completed successfully.
+- Security: PASS ([run 46969579967](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579967)); Python and JavaScript dependency audits, Gitleaks and high-severity Bandit completed successfully.
+- QA operations: PASS ([run 46969579969](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579969)).
+- Browser E2E: FAIL ([run 46969579946](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46969579946)): 22 passed, 5 failed, 1 skipped. Desktop and mobile CORS probes both confirm that the preflight response omits `idempotency-key`; both checkout tests return browser `Failed to fetch`. The refund submission POST itself fails with `net::ERR_FAILED`, no HTTP response and no response body. This is consistent with the CORS blocker; it does not establish whether the refund handler or ledger mutation ran.
+- The latest browser logs also show that the UI's expected safe missing-HesabPay-credentials message is not reached because the order POST is blocked first. No payment or refund provider transaction was performed.
+- QA-only follow-up: extended refund diagnostics to record the full sequence of HTTP response metadata (method, URL, status and content type) for refund endpoints, alongside preflight and failed-request evidence. This is intended to distinguish a blocked POST from an application response and a subsequent status-read failure on the next run. It does not alter application behavior.
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains OPEN/P1 and is owned by the backend application team. Agent 4 has not edited backend/frontend runtime code.
+- Current decision: **NO-GO**. Keep PR #35 Draft. The new diagnostics change requires a fresh CI run; no result is claimed until that run completes. Resolve #38, investigate the refund API contract with its owner, and pass the complete desktop/mobile browser suite before merge.
+
+
+## Agent 4 revalidation — 2026-12-03 (tested HEAD `8ced98a44a6d32ecc17f4e92d75ab05fcd7360ef`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46972011112](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972011112) — backend tests, frontend typecheck/lint/build and PostgreSQL migrations/integration. |
+| Security | PASS | [run 46972011116](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972011116) — high-severity static scan, Python/JavaScript dependency audits and secret scan. |
+| QA operations | PASS | [run 46972011122](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972011122) — database fail-closed and backup/restore script safety. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46972011120](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972011120); artifact `agent-4-playwright-evidence`. |
+
+### Browser evidence and disposition
+
+- Desktop and mobile preflight assertions both confirm that the order OPTIONS response is HTTP 200 but omits `idempotency-key` from `Access-Control-Allow-Headers`. The returned allow-header list is `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+- Desktop and mobile checkout attempts receive browser `Failed to fetch`, rather than the expected safe missing-HesabPay-credentials response. The order mutation is blocked before that application response can be verified.
+- The refund POST fails in Chromium with `net::ERR_FAILED`; diagnostics recorded no HTTP response, no response body and no refund preflight/response event. The UI therefore never reaches the requested refund state. No evidence establishes that the refund handler or ledger mutation ran.
+- The browser artifact's disposable-CI performance sample reports seven API samples (median 44 ms, p95 49 ms), navigation load event 38 ms and 81,124 script-transfer bytes. These are test-environment observations only, not production SLO or load-test evidence.
+- Agent 4 changed only QA-owned files. The CORS fix remains application-owner work tracked by open P1 [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). The branch is still 11 commits behind `main`; no rebase or merge was attempted to avoid interfering with concurrent application work.
+
+**Decision: NO-GO. PR #35 remains Draft and must not be merged.** The application owner must resolve #38 and confirm the refund API contract; then rerun browser acceptance on a safely synchronized head. External production acceptance evidence remains outstanding.
+
+
+
+## Agent 4 latest-head evidence — 2026-12-03 (tested HEAD `5e37c6f247ccfd26e431e9721c86de64908f89e3`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46972861957](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972861957) — backend tests/Django checks, PostgreSQL migration/integration, frontend typecheck/lint/build. |
+| Security | PASS | [run 46972861922](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972861922) — Gitleaks, JavaScript/Python dependency audits and high-severity Python static scan. |
+| QA operations | PASS | [run 46972861964](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972861964) — production database fail-closed tests and backup/restore script safety. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46972862115](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972862115); artifact [15655084145](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46972862115/artifacts/15655084145). |
+
+### Exact browser diagnostics
+
+- Desktop and mobile CORS probes both receive HTTP 200 for `OPTIONS /api/v1/orders/`, with the expected allowed origin and POST method, but the `Access-Control-Allow-Headers` response omits `idempotency-key`. The observed allow list is `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+- Desktop and mobile checkout attempts fail with browser-visible `Failed to fetch`; the expected safe missing-HesabPay-credentials response is never reached. This is not evidence of a successful checkout or payment.
+- Refund instrumentation in the attached Playwright trace records `POST /api/v1/orders/23cf8677-d151-401f-953a-8ad5564b13b0/refunds/` failing with `net::ERR_FAILED`. It records no HTTP response, no response body, no refund OPTIONS event and no refund API response. A separate captured response body says `No refund request exists.` The refund UI state remains unchanged. This does not establish that the refund handler or ledger mutation executed.
+- The refund POST failure is consistent with the already observed custom-header CORS rejection; it must not be misreported as a confirmed backend refund-handler failure. After the owning CORS fix, rerun this exact journey to determine whether a separate refund API defect remains.
+- Quality, security and QA-operations checks are green, but they do not override the critical browser failures.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains OPEN/P1 and is owned by the application backend team. Agent 4 made no changes to application runtime files. The PR branch remains 11 commits behind `main`; do not blindly rebase or merge concurrent application work.
+
+**Decision: NO-GO. Keep PR #35 Draft and unmerged.** Required: resolve #38 in the owning branch, safely synchronize this QA branch, rerun the full desktop/mobile browser suite on the resulting exact HEAD, and obtain the outstanding external production acceptance evidence documented above.
+
+
+## Agent 4 latest-head revalidation — 2026-12-03 (tested HEAD `b1735158122daeb4b97b0fb52125581896bacca1`)
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46974051409](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46974051409) — backend checks/tests, PostgreSQL migration/integration, frontend typecheck/lint/build. |
+| Security | PASS | [run 46974051499](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46974051499) — dependency audits, high-severity static scan and secret scan. |
+| QA operations | PASS | [run 46974051306](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46974051306) — database fail-closed and backup/restore script safety. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46974051337](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46974051337); artifact [15656992368](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46974051337/artifacts/15656992368). |
+
+### Exact latest artifact findings
+
+- Desktop and mobile OPTIONS checks again return HTTP 200 and allow POST, but omit `idempotency-key` from `Access-Control-Allow-Headers`. The observed list remains `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+- Desktop and mobile checkout still display `Failed to fetch` instead of the expected safe missing-HesabPay-credentials response. Checkout/payment success is not established.
+- Refund journey now reaches the paid order card and displays the refund form, but after clicking submit the order card still has no `Refund request: requested` state. The test fails on that missing state. This artifact establishes a UI state-transition failure, but does not by itself identify whether the refund POST was blocked, rejected by the API, or whether the subsequent order refresh failed. Do not infer a ledger mutation or provider refund.
+- The three non-browser workflows are green; they do not supersede the critical browser acceptance failures.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains the known P1 CORS blocker. Agent 4 changed only QA-owned documentation and did not touch application runtime or other agents' files. **Decision: NO-GO; keep PR #35 Draft and unmerged.** Backend owner must resolve the custom-header CORS configuration and clarify/verify the refund API contract; rerun the full browser suite afterward. The branch divergence and outstanding external production evidence remain merge blockers.
+
+
+## Agent 4 exact-head revalidation — 2026-12-03 (PR head `21b86fb9c46c306a0c1d5a0254911d364cb46398`)
+
+All four workflow runs below are associated with this exact PR head SHA:
+
+| Workflow | Result | Evidence |
+|---|---|---|
+| Quality | PASS | [run 46975841812](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841812) — backend tests/checks, PostgreSQL migration/integration, frontend typecheck/lint/build. |
+| Security | PASS | [run 46975841853](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841853) — dependency vulnerability audits, Gitleaks history scan and high-severity Bandit scan. |
+| QA operations | PASS | [run 46975841798](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841798) — QA operations script checks. This is not a production recovery drill. |
+| Browser E2E | FAIL — 22 passed, 5 failed, 1 skipped | [run 46975841817](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841817); [Playwright artifact 15655963568](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46975841817/artifacts/15655963568). |
+
+### Exact browser failures
+
+- Desktop and mobile CORS preflight probes receive HTTP 200 and allow POST, but `Access-Control-Allow-Headers` omits `idempotency-key`. The observed list is `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`.
+- Desktop and mobile checkout both fail with browser-visible `Failed to fetch`; the expected safe missing-HesabPay-credentials response is not reached.
+- The desktop refund journey reaches the synthetic paid-order refund form, but the expected `Refund request: requested` state is absent after submission. The mobile project also has one skipped test; it is not counted as a pass.
+- PostgreSQL 16 service startup, migrations, isolated fixture seeding, query-profile step, frontend production build, Playwright installation and evidence upload all completed successfully.
+- No real HesabPay sandbox payment/refund or production transaction occurred. The synthetic paid-order fixture is not provider settlement evidence.
+
+### Current branch and release disposition
+
+- PR #35 remains open and Draft. Its branch is 66 commits ahead and 11 commits behind `main` in the current comparison. No rebase, merge, force update or application-runtime edit was performed.
+- The PR diff remains limited to 12 QA-owned paths: Agent 4 workflows, `e2e/**`, `scripts/qa/**` and QA/release documentation. No Agent 1/2/3 runtime-owned files were changed.
+- P1 issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and backend-owned. Preserve django-cors-headers defaults and add `idempotency-key` to the allow-header configuration in the owning application branch, with an OPTIONS regression test.
+- The refund UI assertion remains unverified as a successful request. Re-run the refund journey after the CORS correction and inspect the POST response plus subsequent order state; do not infer a refund or ledger mutation from the UI.
+- Earlier encrypted PostgreSQL CI backup/restore evidence [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) is from an earlier SHA. Current-head QA operations success is not a substitute for a fresh encrypted restore drill, restored application smoke, ledger reconciliation or measured RPO/RTO.
+- External Render/HTTPS, private R2/S3, ClamAV/EICAR, real HesabPay sandbox payment/refund, production backup retention/restore, manual keyboard review, independent security review and accounting approval remain outstanding.
+
+**Decision: NO-GO. Keep PR #35 Draft and unmerged.** Re-evaluate only after the application owner resolves #38, the complete desktop/mobile browser suite passes on a safely synchronized exact head, and all external acceptance gates have evidence.
+
+
+## Exact-head revalidation — 2026-12-03 (PR HEAD `adfa4f8f8df4be09cd286492c482efd886d1c426`)
+
+The following four workflows were triggered for this exact PR head:
+
+- Quality: PASS — [run 46976547525](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547525). Disposable PostgreSQL migration, E2E fixture setup, query-profile step, frontend production build and repository quality checks completed.
+- Security: PASS — [run 46976547649](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547649).
+- QA operations: PASS — [run 46976547536](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547536).
+- Browser E2E: FAIL — [run 46976547651](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547651), 22 passed, 5 failed, 1 skipped. [Playwright report and traces artifact 15655819246](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46976547651/artifacts/15655819246).
+
+### Failure details from exact-head browser logs
+
+- CORS preflight still omits `idempotency-key` from `Access-Control-Allow-Headers` for the order mutation probe on desktop and mobile Chromium.
+- Checkout still fails closed at the browser transport boundary with `Failed to fetch` on desktop and mobile instead of reaching the expected missing-HesabPay-credentials response.
+- The refund journey still does not reach the expected `Refund request: requested` state.
+- Browser suite totals remain 22 passed / 5 failed / 1 skipped. Skipped is not a pass.
+- PostgreSQL 16 startup, migrations, isolated fixture seeding, query-profile command, production frontend build, Playwright installation and evidence upload passed. This does not negate the browser failures.
+
+### Rechecked owner boundary and current application defect
+
+- Main's `Backend/config/settings.py` still defines `CORS_ALLOWED_ORIGINS` without extending `CORS_ALLOW_HEADERS` for `idempotency-key`. Exact expected correction and reproduction are in [P1 issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38). This is application-owner work; Agent 4 made no runtime change.
+- PR #35 still contains only 12 QA-owned files under `.github/workflows/**`, `e2e/**`, `scripts/qa/**` and QA/release documentation. No Agent 1/2/3 runtime files were changed.
+- Branch comparison remains diverged: 67 commits ahead and 11 behind `main`. GitHub reports the PR mergeable flag as true, but the compare is not synchronized and the PR remains Draft. Do not merge or rebase over concurrent work without a reviewed synchronization plan.
+- Historical encrypted PostgreSQL backup/restore evidence remains [run 46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) from an earlier SHA. It verifies an isolated CI roundtrip only, not a current-head production recovery drill, application-wide restore, ledger reconciliation or measured production RPO/RTO.
+
+**Current decision: NO-GO.** Keep PR #35 Draft and unmerged. Required blockers: application owner resolves #38; checkout and refund browser journeys pass on a safely synchronized current head; skipped browser coverage is accounted for; recovery/ledger evidence is refreshed and complete; and external Render, private storage, ClamAV/EICAR, HesabPay sandbox payment/refund, independent security, manual accessibility and accounting acceptance are recorded. No production secrets or live financial operations were accessed.
+
+
+## Agent 4 latest browser diagnostics — 2026-12-03 (workflow run `46968004294`, tested commit `e0e8f3428ce2e921312e21ce6a36ffc3f937c661`)
+
+The latest browser run again completed PostgreSQL 16 startup, Django migrations, isolated fixture seeding, PostgreSQL list-query profiling, production frontend build, Playwright setup and artifact upload. Quality, Security and QA operations were green for the same tested commit; Browser E2E remains failed.
+
+- Quality: PASS — [run 46968004165](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004165).
+- Security: PASS — [run 46968003922](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968003922).
+- QA operations: PASS — [run 46968004276](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004276).
+- Browser E2E: FAIL — [run 46968004294](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294), 22 passed, 5 failed, 1 skipped. [Playwright artifact 15652028312](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46968004294/artifacts/15652028312).
+
+### New diagnostic precision
+
+- Both desktop and mobile preflight probes return HTTP 200 and allow POST, but the allow-header list still excludes `idempotency-key`. This confirms the P1 custom-header CORS defect remains present in the tested branch.
+- Checkout POSTs fail at the browser network boundary with `Failed to fetch`, before the expected safe response for missing HesabPay merchant credentials.
+- The refund diagnostic now captures the actual browser request failure: `POST /api/v1/orders/{order_id}/refunds/` reports `net::ERR_FAILED`; no HTTP response status or response body is available to the browser test. The refund UI therefore remains unchanged and does not show `Refund request: requested`. This is stronger evidence of a transport/preflight failure, not evidence of a rejected refund response, ledger mutation or provider refund.
+- The refund diagnostic is attached to the Playwright run output as `QA_REFUND_REQUEST_DIAGNOSTICS`; inspect the artifact trace after the application owner resolves CORS to establish the next response and state transition.
+
+### Synchronization and ownership
+
+- The current comparison reports this QA branch as 68 commits ahead and 11 behind `main`. The tested SHA above has green non-browser workflows but still fails browser acceptance. The branch has not been force-pushed or rebased; synchronizing across concurrent Agent 1/2/3 commits requires a reviewed merge/retest, not a blind history rewrite.
+- The compare continues to show only 12 QA-owned paths in this PR. No application runtime files or other agents' files were edited by Agent 4.
+- P1 [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open and owned by the application/backend agent. Agent 4 will not patch `Backend/config/settings.py` outside its ownership.
+
+**Decision remains NO-GO.** Keep PR #35 Draft and unmerged until #38 is fixed by its owner, the branch is safely synchronized with current `main`, all browser journeys pass on the resulting exact SHA, and external production acceptance evidence is complete.
+
+
+## Exact Agent 4 branch-head CI checkpoint — 2026-12-03 (commit `57ba2bb0e0dd94533e2699680cc6b9d0a5aec768`)
+
+All four workflows have now reported for this exact documentation-updated branch head:
+
+- Quality: PASS — [run 46977636232](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636232). Backend tests/checks, frontend typecheck/lint/build and PostgreSQL migration/integration jobs passed.
+- Security: PASS — [run 46977636114](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636114). Python dependency audit, JavaScript dependency audit, Gitleaks and Bandit jobs passed.
+- QA operations: PASS — [run 46977636098](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636098). Backup/restore script safety and production-database fail-closed checks passed.
+- Browser E2E: FAIL — [run 46977636231](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636231), 22 passed, 5 failed, 1 skipped. [Playwright evidence artifact 15658234450](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46977636231/artifacts/15658234450).
+
+Failure classification from the exact-head browser job logs:
+
+- CORS preflight for `idempotency-key` fails on desktop and mobile Chromium.
+- Checkout fails on desktop and mobile with browser-level `Failed to fetch` instead of reaching the expected safe missing-provider-credentials response.
+- Refund journey fails; diagnostic reports the refund POST as `net::ERR_FAILED` with no HTTP response status/body. No successful refund request or ledger/provider mutation is evidenced.
+- One test remains skipped and is not counted as a pass.
+
+Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains open/P1 and application-owner-owned. The latest exact-head green CI jobs do not override the failing browser acceptance.
+
+The branch remains diverged from `main` (69 commits ahead, 11 behind in the latest compare). The PR still changes only the 12 Agent 4 QA-owned paths. No runtime files were changed, no rebase/force-push was attempted, and no other agent's branch was modified.
+
+**Decision: NO-GO.** PR #35 must remain Draft and unmerged until the application owner resolves #38, the branch is safely synchronized, all browser tests (including the currently skipped case) are accounted for and pass on the resulting exact SHA, and external production acceptance evidence is complete.
+
+
+## Follow-up API contract finding — 2026-12-03 (verified from browser job logs)
+
+A separate P1 application/API finding is now tracked in [issue #44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44). In the current-head browser run [46979460372](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46979460372), the paid buyer order journey made an authenticated `GET /api/v1/orders/{order_id}/refunds/` request and received **404 Not Found**. The following refund POST failed at the browser network boundary with `net::ERR_FAILED` and no HTTP response status/body. The order card remained in the unsubmitted refund form state.
+
+This is recorded separately from [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38), which tracks the custom `Idempotency-Key` CORS preflight rejection. The application owner must confirm the intended refund status API contract, implement the authorized status route or correct the frontend contract, and independently resolve the POST CORS failure. Agent 4 did not modify runtime code or weaken the acceptance assertions.
+
+**Current release gate remains NO-GO.** The 22-pass / 5-fail / 1-skip browser evidence is not acceptable for merge or launch. No real provider payment/refund or ledger reversal is claimed.
+
+
+## Superseding source review and truthful coverage checkpoint — 2026-12-05
+
+This section supersedes the earlier provisional interpretation in the 2026-12-03 “Follow-up API contract finding” section above. Source inspection on current `main` confirms:
+
+- `Backend/config/urls.py` and `Backend/commerce/urls.py` register `orders/<uuid:order_id>/refunds/`; `OrderRefundRequestView` implements both GET and POST.
+- GET returns `404 {"detail":"No refund request exists."}` when the order has no refund request. `Frontend/src/api.ts` explicitly maps that exact response to `null`, consistent with the initial empty refund form.
+- Therefore the GET 404 alone is **not** evidence of a missing route or a separate P1. The earlier issue #44 assertion is not established by that response; keep #44 pending owner confirmation and a real POST/state-transition verification after CORS is fixed. The transport failure remains consistent with open P1 #38.
+
+The QA strategy and E2E README now explicitly separate target coverage from automated evidence. In particular, the seeded seller/buyer and order records are shared inside each fresh disposable CI database; only selected registration/tenant journeys create unique users. The paid-order refund/download journey mutates a shared fixture and is skipped in mobile Chromium. That skip is not a pass, and mobile refund/download coverage is absent. The full target coverage matrix must not be presented as already automated.
+
+Current dependency reproducibility gap remains: Frontend and E2E package lockfiles are not committed; CI uses `npm install`, not `npm ci`. No unreviewed lockfile was fabricated.
+
+Current release decision remains **NO-GO**: P1 #38 is open, exact-head browser and quality runs must complete, the QA branch remains diverged from main, and external provider/storage/malware/staging/production recovery/accessibility/security/accounting evidence remains outstanding. Agent 4 has changed only QA-owned files and has not modified application runtime or other agents' branches.
+
+
+## Latest exact-head release-gate run — 2026-12-05 (Agent 4 branch HEAD `f3a87c6e1cfffeac8d66604cffbffa55726c84ce`)
+
+The exact-head workflow set has completed. This is a QA-branch verification, not an integrated release-candidate result.
+
+- Quality: PASS — [run 47415990539](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990539). Backend tests/Django checks, PostgreSQL 16 migrations/integration, and frontend typecheck/lint/build jobs passed. The frontend job currently uses `npm install`, not `npm ci`; package lockfiles are absent, so dependency resolution is not yet fully reproducible.
+- Security: PASS — [run 47415990445](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990445). Python and JavaScript dependency audits, Gitleaks and high-severity Bandit completed successfully.
+- QA operations: PASS — [run 47415990336](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990336). This is CI script/safety validation, not proof of production backup recovery or measured RPO/RTO.
+- Browser E2E: FAIL — [run 47415990377](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990377), **22 passed, 5 failed, 1 skipped**. [Playwright artifact 15885282104](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990377/artifacts/15885282104).
+
+### Exact browser failure evidence
+
+- Both desktop and mobile Chromium CORS probes received HTTP 200 for OPTIONS and allowed POST, but the response's `Access-Control-Allow-Headers` was only `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; it omitted `idempotency-key`. This is a reproduced P1 browser integration blocker (#38), not a server availability failure.
+- Desktop and mobile checkout failed with browser alert `Failed to fetch` instead of reaching the expected fail-closed response for missing HesabPay merchant credentials.
+- Desktop paid-order refund/download journey failed; no successful browser refund acceptance is established.
+- One case was skipped and remains unaccepted; skipped is not pass.
+
+### Ownership, synchronization and decision
+
+- Agent 4 changed only QA-owned paths. Backend CORS/refund fixes remain with Agent 1; frontend contract fixes remain with Agent 2; infrastructure acceptance remains with Agent 3.
+- The QA branch currently compares as 82 commits ahead and 11 behind `main` (merge base `8a395db39f94d5a371b5166c3110457c32394c54`). The 11 behind commits are newer application/agent changes; no blind rebase, force-push or runtime edit is authorized.
+- PR #47's latest head is `31a6ed619adc37fba1cfad82679e614125dc2c7b`; this browser run tested Agent 4 HEAD `f3a87c6e1cfffeac8d66604cffbffa55726c84ce`, so it does **not** validate the backend fix or the combined Agent 1/2/3/4 candidate.
+- PR #45 and #46 remain Draft. PR #47 remains open and unmerged. PR #35 remains Draft.
+- External HesabPay sandbox, private R2/S3 access denial, deployed ClamAV/EICAR flow, staging deployment, production backup/restore with measured RPO/RTO, independent security review, manual keyboard acceptance, ledger reconciliation and accounting approval remain unverified/blocked.
+
+**Decision: NO-GO.** Do not merge PR #35 or declare production readiness. The next valid QA gate is a safely synchronized temporary candidate containing current agent heads, followed by exact-candidate Quality/Security/QA-operations and complete browser runs. Any unresolved or skipped critical journey remains a blocker.
