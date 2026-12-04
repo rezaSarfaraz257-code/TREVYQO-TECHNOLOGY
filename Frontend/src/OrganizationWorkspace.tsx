@@ -242,21 +242,24 @@ export default function OrganizationWorkspace() {
     const organizationId = selected.id;
     setControlPlaneLoading(true);
     setControlPlaneError(null);
-    void Promise.all([
+    void Promise.allSettled([
       getPlans(controller.signal),
       getOrganizationSubscription(organizationId, controller.signal),
       getSubscriptionEvents(organizationId, controller.signal),
       getOrganizationAuditEvents(organizationId, controller.signal),
-    ]).then(([planResult, currentSubscription, eventResult, auditResult]) => {
+    ]).then(([planResult, subscriptionResult, eventResult, auditResult]) => {
       if (controller.signal.aborted || selectedOrganizationIdRef.current !== organizationId) return;
-      setPlans(planResult.results);
-      setSubscription(currentSubscription);
-      setSubscriptionEvents(eventResult.results);
-      setAuditEvents(auditResult.results);
-    }).catch((reason: unknown) => {
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setControlPlaneError(errorMessage(reason));
-      }
+      const failures: string[] = [];
+      if (planResult.status === "fulfilled") setPlans(planResult.value.results);
+      else failures.push(`Plans: ${errorMessage(planResult.reason)}`);
+      if (subscriptionResult.status === "fulfilled") setSubscription(subscriptionResult.value);
+      else if (errorMessage(subscriptionResult.reason).toLowerCase().includes("subscription not found")) setSubscription(null);
+      else failures.push(`Subscription: ${errorMessage(subscriptionResult.reason)}`);
+      if (eventResult.status === "fulfilled") setSubscriptionEvents(eventResult.value.results);
+      else failures.push(`Subscription history: ${errorMessage(eventResult.reason)}`);
+      if (auditResult.status === "fulfilled") setAuditEvents(auditResult.value.results);
+      else failures.push(`Audit history: ${errorMessage(auditResult.reason)}`);
+      setControlPlaneError(failures.length ? failures.join(" · ") : null);
     }).finally(() => {
       if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
         setControlPlaneLoading(false);
