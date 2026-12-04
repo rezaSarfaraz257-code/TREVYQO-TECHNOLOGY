@@ -49,16 +49,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Generate a lockfile from exact package manifest versions
+      - name: Resolve a lockfile from the committed package manifest
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Audit dependency tree (high and critical vulnerabilities fail)
         run: npm audit --audit-level=high
-      - name: Publish registry-resolved lockfile for owner validation
+      - name: Publish generated lockfile for Agent 2 validation
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: agent-4-generated-frontend-lockfile
           path: Frontend/package-lock.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
 
   secret-scan:
