@@ -332,28 +332,65 @@ export default function App() {
   useEffect(() => {
     if (view !== "library") return;
     let active = true;
-    const paidOrders = orders.filter((order) => order.status === "paid" || order.status === "fulfilled");
-    paidOrders.forEach((order) => {
-      if (
-        order.item_kind === "digital_product" &&
-        !assetsByOrder[order.id] &&
-        !assetLoadingByOrder[order.id] &&
-        !assetErrorsByOrder[order.id]
-      ) {
-        setAssetLoadingByOrder((current) => ({ ...current, [order.id]: true }));
-        void getOrderAssets(order.id)
-          .then((assets) => {
-            if (active) setAssetsByOrder((current) => ({ ...current, [order.id]: assets }));
-          })
-          .catch((reason: unknown) => {
-            if (active) setAssetErrorsByOrder((current) => ({ ...current, [order.id]: messageOf(reason) }));
-          })
-          .finally(() => {
-            if (active) setAssetLoadingByOrder((current) => ({ ...current, [order.id]: false }));
-          });
+    const controller = new AbortController();
+    const pendingOrders = orders.filter((order) =>
+      (order.status === "paid" || order.status === "fulfilled") &&
+      order.item_kind === "digital_product" &&
+      !assetsByOrder[order.id] &&
+      !assetErrorsByOrder[order.id]
+    );
+    if (pendingOrders.length === 0) {
+      return () => { active = false; controller.abort(); };
+    }
+    setAssetLoadingByOrder((current) => ({
+      ...current,
+      ...Object.fromEntries(pendingOrders.map((order) => [order.id, true])),
+    }));
+    void Promise.all(pendingOrders.map(async (order) => {
+      try {
+        return { orderId: order.id, assets: await getOrderAssets(order.id, controller.signal), error: null as string | null };
+      } catch (reason) {
+        return {
+          orderId: order.id,
+          assets: null,
+          error: controller.signal.aborted ? null : messageOf(reason),
+        };
+      }
+    })).then((results) => {
+      if (!active || controller.signal.aborted) return;
+      setAssetsByOrder((current) => {
+        const next = { ...current };
+        results.forEach((result) => {
+          if (result.assets !== null) next[result.orderId] = result.assets;
+        });
+        return next;
+      });
+      setAssetErrorsByOrder((current) => {
+        const next = { ...current };
+        results.forEach((result) => {
+          if (result.error) next[result.orderId] = result.error;
+          else delete next[result.orderId];
+        });
+        return next;
+      });
+    }).finally(() => {
+      if (active && !controller.signal.aborted) {
+        setAssetLoadingByOrder((current) => {
+          const next = { ...current };
+          pendingOrders.forEach((order) => { next[order.id] = false; });
+          return next;
+        });
       }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+      setAssetLoadingByOrder((current) => {
+        const next = { ...current };
+        pendingOrders.forEach((order) => { next[order.id] = false; });
+        return next;
+      });
+    };
   }, [view, orders, assetsByOrder, assetErrorsByOrder]);
 
   useEffect(() => {
