@@ -1,0 +1,99 @@
+# Agent 4 QA checkpoint — 2026-12-05
+
+## Decision
+
+**NO-GO.** This is an evidence checkpoint, not a production certification. Do not merge PR #35 or deploy a release candidate.
+
+## Repository and branch identity
+
+- Repository: `rezaSarfaraz257-code/TREVYQO-TECHNOLOGY`
+- Default branch: `main`
+- Latest main SHA observed in the compare response: `e50acf7bf535b40cfdd3722243a407432247bd45`
+- Agent 4 branch: `completion/agent-4-production-acceptance`
+- Agent 4 branch HEAD at this checkpoint: `e3df649711dbbea21d52c9f85bf3e99ee3c543ea`
+- PR: [#35](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/35), still Draft. GitHub currently reports mergeable=false.
+- Compare against main: diverged, 71 commits ahead and 11 behind. Do not merge/rebase blindly; synchronize in a reviewed temporary integration candidate and rerun all gates.
+- Changed-file audit: 12 paths, all QA-owned: `.github/workflows/agent-4-browser-e2e.yml`, `.github/workflows/agent-4-security.yml`, `docs/QA_EXTERNAL_EVIDENCE_TEMPLATE.md`, `docs/QA_TEST_STRATEGY.md`, `docs/RELEASE_ACCEPTANCE.md`, `e2e/**`, and `scripts/qa/**`. No Backend or Frontend runtime path is changed.
+
+## Current-head CI
+
+The following runs were observed for exact Agent 4 HEAD `e3df649711dbbea21d52c9f85bf3e99ee3c543ea`; at checkpoint time all were pending, so no outcome is claimed:
+
+- Quality: [47412884744](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412884744) — pending.
+- Browser E2E: [47412885059](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412885059) — pending.
+- QA operations: [47412884915](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412884915) — pending.
+- Security: [47412884819](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412884819) — pending.
+
+Most recent completed browser run inspected: [46983807289](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46983807289), tested SHA `f6982b15e999ef8963437bd266deea6a209054cf`:
+- Browser: **22 passed, 5 failed, 1 skipped**.
+- PostgreSQL 16 startup, migrations, isolated fixture seeding, query profiling, production frontend build, Playwright installation, and evidence upload passed.
+- Failures: CORS Idempotency-Key preflight on desktop and mobile; checkout returned browser `Failed to fetch` on desktop and mobile; refund request did not reach requested state.
+- Exact CORS preflight response was HTTP 200 with allowed origin and POST method, but `Access-Control-Allow-Headers` contained only `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; it omitted `idempotency-key`.
+- Evidence artifact: [15661313069](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46983807289/artifacts/15661313069).
+
+Most recent completed Quality run on the same tested SHA: [46983807174](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46983807174) — backend tests/Django checks, PostgreSQL 16 migration/integration suite, frontend typecheck, lint and production build all passed. The Actions job summary does not expose a trustworthy test count here; none is inferred.
+
+Security run [46983807145](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46983807145) passed Python pip-audit, npm high/critical audit, Gitleaks history scan and high-severity Bandit. This is automated scanning, not a penetration test or independent security review.
+
+QA operations run [46983807146](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46983807146) passed shell safety, script syntax/lint and production database fail-closed tests. Stubbed safety tests are not a production restore.
+
+## CI configuration findings and changes
+
+- The shared `.github/workflows/quality.yml` currently runs PR checks targeting `main`, but its push branch filter omits `agent-2/**` and `completion/**`. Agent 4 does not own this shared workflow and did not edit it.
+- The Agent 4 Browser E2E workflow now includes push filters for `agent-2/**`, `agent-4/**`, `completion/**` and `phase12/**`, as well as PRs targeting `main`.
+- The Agent 4 security workflow now has the same agent-branch push coverage.
+- These changes are on this PR branch. Push triggers for these newly added workflow definitions become effective after the workflow definitions are present on the default branch; current PR validation uses the `pull_request` trigger.
+- `Frontend/package-lock.json` and `e2e/package-lock.json` are not committed. Existing workflows use `npm install`, not `npm ci`; dependency resolution is therefore not fully lockfile-deterministic. No generated/unreviewed lockfile was fabricated. Generate and review both lockfiles before changing CI to `npm ci`.
+
+## PR #42 “missing Quality run” investigation
+
+PR #42 current recorded head in the inspected PR metadata was `b7d569e168b082f5e5f4ae11d530d652f5e47305`. Contrary to the stale statement in its PR body, this exact SHA has recorded Actions runs:
+- Quality: [46963737403](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46963737403) — completed successfully; backend, PostgreSQL and frontend jobs passed.
+- Agent 4 security: [46963737407](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46963737407) — completed successfully.
+Thus “no Quality run” was not true for the inspected head. This does not certify a newer PR #42 head if it changes; always query runs against the exact current HEAD SHA.
+
+## Defect triage
+
+### P1 — Issue #38: CORS rejects Idempotency-Key
+
+- Status: OPEN; release blocker; backend-owned.
+- Reproduction: preflight `OPTIONS /api/v1/orders/` from `http://127.0.0.1:4173`, requesting `authorization,content-type,idempotency-key`.
+- Observed: HTTP 200, allowed origin and POST method, but allow-header list omits `idempotency-key`.
+- Browser effect: checkout and refund POSTs fail before an HTTP response; browser reports `Failed to fetch` / `net::ERR_FAILED`.
+- Owning area: `Backend/config/settings.py`; preserve django-cors-headers defaults and explicitly add the custom header, then test OPTIONS and real browser POSTs.
+- Agent 4 did not modify runtime code.
+
+### Issue #44 — refund GET 404: contract finding needs owner confirmation
+
+- Agent 4 inspected `Backend/config/urls.py`, `Backend/commerce/urls.py`, `Backend/commerce/refund_views.py`, and `Frontend/src/api.ts` on main.
+- The route `orders/<uuid:order_id>/refunds/` is registered. `OrderRefundRequestView` implements GET and POST.
+- GET returns HTTP 404 with `{"detail":"No refund request exists."}` when a paid order has no refund request yet.
+- The frontend's `getRefundRequest()` explicitly catches that exact message and returns `null`, consistent with showing the initial refund form.
+- Therefore this GET 404 is consistent with the current no-refund-yet contract and does not independently prove a missing route or P1 defect. The actual POST browser failure is currently explained by #38.
+- Agent 4 posted this evidence to [issue #44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44), asking the application owner to confirm the contract. Keep it open until owner confirmation and re-test POST after #38 is fixed; do not report the GET 404 alone as a proven missing-route defect.
+
+## Recovery and external acceptance
+
+- Historical isolated encrypted PostgreSQL backup/restore CI drill: [46727562463](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/46727562463) passed on an earlier SHA. It proves a disposable CI round-trip only, not production backup retention, key custody, PITR, app-wide restore, ledger reconciliation, or measured RPO/RTO.
+- No evidence supplied/verified for real HesabPay sandbox merchant onboarding, payment and refund webhook replay tests, private R2/S3 access controls, ClamAV/EICAR detection/quarantine, production staging deployment, production isolated restore, measured RPO/RTO, rollback exercise, independent security review, manual keyboard acceptance, financial ledger reconciliation, or accounting approval.
+- No live financial transaction or production secret was accessed.
+
+## Release gate
+
+| Gate | Status |
+|---|---|
+| Critical backend suite / Django checks | PASS on prior tested SHA; pending current SHA |
+| PostgreSQL 16 migration/integration | PASS on prior tested SHA; pending current SHA |
+| Frontend typecheck/lint/build | PASS on prior tested SHA; pending current SHA |
+| Browser critical journeys | FAIL — 22 passed / 5 failed / 1 skipped |
+| CORS Idempotency-Key | BLOCKED — open P1 #38 |
+| Refund API contract | OWNER CONFIRMATION PENDING — #44 |
+| Dependency/secret/static scans | PASS on prior tested SHA; pending current SHA |
+| Private storage and malware scan | BLOCKED — external evidence absent |
+| HesabPay sandbox payment/refund | BLOCKED — external evidence absent |
+| Production backup/restore and measured RPO/RTO | BLOCKED — external evidence absent |
+| Staging deployment / rollback / incident exercise | BLOCKED — external evidence absent |
+| Independent security, accessibility and accounting approvals | BLOCKED — approvals absent |
+| Integrated release candidate | NOT RUN — branch is 71 ahead / 11 behind main and other agent PRs remain separate |
+
+**Final decision: NO-GO.** The next valid acceptance attempt requires the application owner to fix #38, confirm #44's no-refund contract, safely integrate the agent PRs on a temporary candidate, run all required checks on that exact candidate SHA, and attach the missing external operational/provider/governance evidence.
