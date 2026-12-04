@@ -435,16 +435,7 @@ export default function OrganizationWorkspace() {
         <p className="muted">The backend enforces owner-only changes and prevents removal or demotion of the final owner. Invitations are not available because no invitation API is exposed.</p>
       </div>}
       {selected && ["owner", "admin"].includes(selected.role) && <section className="seller-offers" aria-busy={controlPlaneLoading}>
-        <div className="section-heading"><div><h3>Subscription & access</h3><p className="muted">Read-only billing lifecycle and plan entitlements</p></div>
-          <button className="secondary-button" type="button" disabled={controlPlaneLoading} onClick={() => {
-            setSelectedId(null);
-            selectedOrganizationIdRef.current = null;
-            window.setTimeout(() => {
-              selectedOrganizationIdRef.current = selected.id;
-              setSelectedId(selected.id);
-            }, 0);
-          }}>{controlPlaneLoading ? "Loading…" : "Refresh status"}</button>
-        </div>
+        <div className="section-heading"><div><h3>Subscription & access</h3><p className="muted">Read-only billing lifecycle and plan entitlements</p></div></div>
         {controlPlaneError && <div className="notice" role="alert"><strong>Control-plane data unavailable</strong><span>{controlPlaneError}</span></div>}
         {controlPlaneLoading ? <div className="empty-state" role="status">Loading subscription and audit records…</div> : <>
           <div className="seller-grid">
