@@ -510,6 +510,69 @@ export function removeOrganizationMembership(organizationId: number, membershipI
   );
 }
 
+export interface Plan {
+  code: string;
+  name: string;
+  monthly_price_minor_units: number;
+  currency: string;
+  entitlements: Record<string, unknown>;
+}
+
+export interface OrganizationSubscription {
+  id: number;
+  plan_code: string;
+  plan_name: string;
+  status: "incomplete" | "trialing" | "active" | "past_due" | "suspended" | "canceled" | "expired" | string;
+  current_period_end: string | null;
+  created_at: string;
+}
+
+export interface SubscriptionEvent {
+  id: number;
+  event_type: string;
+  source: string;
+  from_status: string;
+  to_status: string;
+  from_plan_code: string | null;
+  to_plan_code: string | null;
+  created_at: string;
+}
+
+export interface OrganizationAuditEvent {
+  id: number;
+  actor_id: number | null;
+  action: string;
+  target_type: string;
+  target_id: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export function getPlans(signal?: AbortSignal) {
+  return request<Page<Plan>>("/plans/", { signal });
+}
+
+export function getOrganizationSubscription(organizationId: number, signal?: AbortSignal) {
+  return request<OrganizationSubscription>(
+    `/organizations/${organizationId}/subscription/`,
+    { signal },
+  );
+}
+
+export function getSubscriptionEvents(organizationId: number, signal?: AbortSignal) {
+  return request<Page<SubscriptionEvent>>(
+    `/organizations/${organizationId}/subscription/events/`,
+    { signal },
+  );
+}
+
+export function getOrganizationAuditEvents(organizationId: number, signal?: AbortSignal) {
+  return request<Page<OrganizationAuditEvent>>(
+    `/organizations/${organizationId}/audit-events/`,
+    { signal },
+  );
+}
+
 export function updateWorkspace(workspaceId: number, input: { name: string; slug: string }) {
   return request<Workspace>(`/workspaces/${workspaceId}/`, {
     method: "PATCH",
