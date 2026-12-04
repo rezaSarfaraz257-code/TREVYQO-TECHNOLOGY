@@ -174,3 +174,35 @@ Safe next sequence: wait for the Backend owner to merge/land PR #47 through its 
 ### Release decision
 
 **NO-GO; PR #35 remains Draft and unmerged.** Even after browser acceptance passes, external HesabPay sandbox payment/refund evidence, private storage access controls, ClamAV/EICAR quarantine, production restore with measured RPO/RTO, staging/rollback evidence, independent security/accessibility review and accounting approval remain outstanding. No production credentials or real financial transactions were used.
+
+
+## Superseding exact-head CI recheck — 2026-12-05 (Agent 4 head `318c5a217fc3ca530cd3e57954fb18db20568d1b`)
+
+This section supersedes the previous pending browser-run snapshot. It records the completed workflow results for the exact PR #35 head above.
+
+- PR #35 remains OPEN and Draft; no merge was attempted.
+- Compare against `main`: **79 commits ahead / 11 behind**, status `diverged`. The branch must not be merged or rebased blindly.
+- Agent 4 changed paths remain QA-owned only; PR #47's five Backend/commerce-owned files are outside this branch and were not edited.
+
+### Exact-head CI results
+
+- Quality [47414340696](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47414340696): **PASS** — backend tests/Django checks, PostgreSQL 16 migration/integration tests, frontend typecheck, lint and production build all succeeded.
+- Security [47414340535](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47414340535): **PASS** — all four security jobs succeeded.
+- QA operations [47414340527](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47414340527): **PASS** — both QA operations jobs succeeded.
+- Browser E2E [47414340622](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47414340622): **FAIL** — 22 passed, 5 failed, 1 skipped. PostgreSQL startup/migrations, isolated fixture seeding, query profiling, frontend production build, Playwright dependencies and Chromium installation all passed. Browser evidence artifact: [15884460384](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47414340622/artifacts/15884460384).
+
+### Confirmed browser failure detail
+
+- Desktop and mobile CORS preflight tests both receive HTTP 200 and the expected allowed origin/methods, but `Access-Control-Allow-Headers` is `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; it omits `idempotency-key`.
+- Desktop and mobile checkout display `Failed to fetch` instead of the expected safe missing-HesabPay-credentials response. The browser never reaches the intended application-level response.
+- Refund GET returns the expected no-request-yet 404 contract. The subsequent refund POST has no HTTP response; captured diagnostics show `responseStatus:null`, `responseBody:null`, and `net::ERR_FAILED`. This is consistent with the same CORS blocker; it is not evidence that the refund URL is absent.
+- One mobile refund/download scenario remains intentionally skipped due to shared-fixture mutation; it is not counted as a pass.
+
+### Backend integration dependency and gate
+
+- Backend PR [#47](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/47), head `08b3484fe7dc05e958604c22369cc0d909e29a69`, remains OPEN and unmerged. Its proposed CORS allow-header change and refund contract tests are in Backend-owned files. The current Agent 4 browser run does **not** contain or validate PR #47.
+- Issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains OPEN/P1.
+- Safe sequence remains: Backend owner completes review and lands #47; Agent 4 is then synchronized with the actual resulting main history without force-push or rewriting other work; the full browser suite is rerun on that exact integrated SHA.
+- External HesabPay sandbox payment/refund evidence, private storage access controls, ClamAV/EICAR quarantine, production restore with measured RPO/RTO, staging/rollback, independent security/accessibility review and accounting approval remain absent.
+
+**Decision: NO-GO.** Green quality, security and operations checks do not override the failing browser acceptance suite, unresolved P1, branch divergence or missing external production evidence. PR #35 remains Draft and unmerged.
