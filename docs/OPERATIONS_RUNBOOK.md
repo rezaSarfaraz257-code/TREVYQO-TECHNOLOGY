@@ -91,7 +91,7 @@ Before every release:
 2. Confirm the Quality workflow has completed successfully for that exact commit.
 3. Review dependency and security alerts; do not suppress a failing check merely to unblock deployment.
 4. Verify the deployment environment has the required variables without printing secret values.
-5. Verify production uses `DJANGO_DEBUG=false`, exact `DJANGO_ALLOWED_HOSTS`, HTTPS, PostgreSQL, and private S3.
+5. Verify production uses `DJANGO_DEBUG=false`, exact `DJANGO_ALLOWED_HOSTS`, HTTPS, and PostgreSQL. Keep private storage `disabled` (fail-closed) until the R2/S3 acceptance evidence is recorded; enable the private S3 backend only after that gate passes.
 6. Verify database backup automation and retention are enabled at the provider.
 7. Verify the scanner runtime is deployed separately and its definition-update process is healthy.
 8. Verify the payment environment remains sandbox and the live-payment gate remains false.
