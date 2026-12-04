@@ -549,3 +549,16 @@ The exact-head workflow set has completed. This is a QA-branch verification, not
 - External HesabPay sandbox, private R2/S3 access denial, deployed ClamAV/EICAR flow, staging deployment, production backup/restore with measured RPO/RTO, independent security review, manual keyboard acceptance, ledger reconciliation and accounting approval remain unverified/blocked.
 
 **Decision: NO-GO.** Do not merge PR #35 or declare production readiness. The next valid QA gate is a safely synchronized temporary candidate containing current agent heads, followed by exact-candidate Quality/Security/QA-operations and complete browser runs. Any unresolved or skipped critical journey remains a blocker.
+
+
+## Integrated candidate assembly — 2026-12-05
+
+Temporary release candidate branch: `completion/agent-4-integrated-candidate-20261205`.
+
+- Agent 1 backend release-blocker branch integrated via temporary PR #48 (merge commit `8758f4e3b130057730757bc09db7064d732c5097`). Source branch unchanged.
+- Agent 2 frontend release branch integrated via temporary PR #49 (merge commit `0e868e9a969dde0b992d3a8a36c981d7d3d03ee8`). Source branch unchanged.
+- Agent 3 infrastructure/operations branch integrated via temporary PR #50 (merge commit `a4adea8990622176fed1cf83141738799a972b33`). Source branch unchanged.
+- Agent 4 QA branch integrated via temporary PR #51 (merge commit `2938ffffad285fbfd3bc445aae781c3641bc086c`). Source branch unchanged.
+- The assembled candidate was exposed as Draft PR #52 targeting `main` solely to request the main-targeted required workflows. PR #52 is a verification vehicle only and must not be merged without a separate GO decision.
+
+The four source PRs were integrated using GitHub's normal merge operation after mergeability became true. No source agent branch was force-pushed or rewritten. Exact-candidate CI and browser acceptance are pending; results from source branches are not substituted for integrated-candidate evidence.
