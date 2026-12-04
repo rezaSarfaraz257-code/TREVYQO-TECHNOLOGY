@@ -122,18 +122,18 @@ class RefundStatusApiContractTests(TestCase):
         )
 
     def test_existing_requested_approved_and_rejected_requests_are_returned(self):
-        for state in (
+        for index, state in enumerate((
             RefundRequest.Status.REQUESTED,
             RefundRequest.Status.APPROVED,
             RefundRequest.Status.REJECTED,
-        ):
+        ), start=10):
             with self.subTest(state=state):
-                order, payment = self.create_order_payment(10 + len(state))
-                refund = self.create_refund(order, payment, state, 10 + len(state))
+                order, payment = self.create_order_payment(index)
+                refund = self.create_refund(order, payment, state, index)
                 response = self.client.get(f"/api/v1/orders/{order.id}/refunds/")
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.data["id"], str(refund.id))
-                self.assertEqual(response.data["order_id"], str(self.order.id))
+                self.assertEqual(response.data["order_id"], str(order.id))
                 self.assertEqual(response.data["status"], state)
                 self.assertEqual(response.data["execution_status"], None)
                 self.assertFalse(response.data["provider_refund_executed"])
