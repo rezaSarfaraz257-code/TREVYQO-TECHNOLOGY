@@ -23,6 +23,7 @@ def account(email, password, display_name, approved=False):
 category, _ = Category.objects.get_or_create(slug="e2e-acceptance", defaults={"name": "E2E Acceptance", "description": "Disposable browser test category."})
 seller, seller_profile = account("seller.e2e@example.test", "TrevYqo-E2E-Seller-Password-91!", "E2E Acceptance Seller", approved=True)
 buyer, _ = account("buyer.e2e@example.test", "TrevYqo-E2E-Buyer-Password-91!", "E2E Acceptance Buyer")
+mobile_buyer, _ = account("buyer.mobile.e2e@example.test", "TrevYqo-E2E-Mobile-Buyer-Password-91!", "E2E Mobile Acceptance Buyer")
 
 subscription_org, _ = Organization.objects.get_or_create(
     slug="e2e-subscription-tenant",
@@ -91,10 +92,40 @@ payment_attempt, _ = PaymentAttempt.objects.get_or_create(
 )
 post_hesabpay_order_payment(paid_order, payment_attempt)
 
+# Give the mobile Chromium project its own paid order and immutable ledger fixture.
+# This prevents the desktop and mobile browser projects from racing over one refund request.
+mobile_paid_order, _ = Order.objects.get_or_create(
+    buyer=mobile_buyer,
+    idempotency_key="e2e-seed-paid-order-mobile",
+    defaults={
+        "seller": seller_profile,
+        "listing": listing,
+        "item_title": "E2E Paid Download Mobile",
+        "item_kind": listing.kind,
+        "unit_price_minor_units": listing.price_minor_units,
+        "quantity": 1,
+        "currency": listing.currency,
+        "status": Order.Status.PAID,
+    },
+)
+mobile_payment_attempt, _ = PaymentAttempt.objects.get_or_create(
+    order=mobile_paid_order,
+    idempotency_key="e2e-seed-paid-attempt-mobile",
+    defaults={
+        "provider": PaymentAttempt.Provider.HESABPAY,
+        "status": PaymentAttempt.Status.SUCCEEDED,
+        "amount_minor_units": mobile_paid_order.total_minor_units,
+        "currency": mobile_paid_order.currency,
+        "provider_session_id": "e2e-mobile-paid-session",
+        "provider_transaction_id": "e2e-mobile-paid-provider-transaction",
+    },
+)
+post_hesabpay_order_payment(mobile_paid_order, mobile_payment_attempt)
+
 if not DigitalAsset.objects.filter(listing=listing, original_filename="e2e-acceptance.txt").exists():
     DigitalAsset.objects.create(
         listing=listing, uploaded_by=seller,
         file=ContentFile(b"TREVYQO isolated E2E digital delivery fixture.\n", name="e2e-acceptance.txt"),
         original_filename="e2e-acceptance.txt", size_bytes=48, scan_status=DigitalAsset.ScanStatus.READY,
     )
-print("Created disposable E2E seller, buyer, listing, pending order, synthetic paid ledger fixture, subscription entitlement fixture and ready digital asset. No provider transaction was performed.")
+print("Created disposable E2E seller, desktop/mobile buyers, listing, pending order, isolated desktop/mobile synthetic paid ledger fixtures, subscription entitlement fixture and ready digital asset. No provider transaction was performed.")
