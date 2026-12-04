@@ -6,6 +6,8 @@ These scripts are guarded operator utilities, not a managed backup service. They
 
 Use a dedicated Linux operator host with PostgreSQL client tools (pg_dump, pg_restore, createdb, psql), age, GNU coreutils, and a protected libpq PGPASSFILE. Use least-privilege database roles and an encrypted, access-restricted backup mount. Never put passwords or private keys in command-line arguments or repository files.
 
+**Transport security:** require TLS at the managed PostgreSQL provider and use libpq certificate plus hostname verification for operator connections. Obtain the provider CA from its authenticated control plane, then set `PGSSLMODE=verify-full` and `PGSSLROOTCERT=/path/to/provider-ca.pem` for both backup and restore. Confirm the CA and hostname match the approved provider endpoint. Do not weaken verification to `require`, `prefer`, or `disable` to bypass certificate errors. For Django, configure the provider-supported SSL mode and CA in the server-side database URL/options and verify the effective policy without logging credentials.
+
 The scripts deliberately:
 - require a mode-0600, non-symlink password file;
 - require an exact mode-0700 backup directory;
