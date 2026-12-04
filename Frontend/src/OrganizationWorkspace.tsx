@@ -57,6 +57,7 @@ export default function OrganizationWorkspace() {
   const [auditEvents, setAuditEvents] = useState<OrganizationAuditEvent[]>([]);
   const [controlPlaneLoading, setControlPlaneLoading] = useState(false);
   const [controlPlaneError, setControlPlaneError] = useState<string | null>(null);
+  const [controlPlaneOrganizationId, setControlPlaneOrganizationId] = useState<number | null>(null);
   const selected = organizations.find((item) => item.id === selectedId) ?? null;
 
   const loadWorkspaces = useCallback(async (organizationId: number) => {
@@ -229,15 +230,27 @@ export default function OrganizationWorkspace() {
   const visibleMemberships = membershipOrganizationId === selectedId ? memberships : [];
 
   useEffect(() => {
-    if (!selected || !["owner", "admin"].includes(selected.role)) return;
     const controller = new AbortController();
-    const organizationId = selected.id;
+    const organizationId = selected?.id ?? null;
+    const canViewControlPlane = Boolean(selected && ["owner", "admin"].includes(selected.role));
+
+    // Never leave one tenant's billing or audit data visible while another
+    // organization is selected, including when the new member lacks access.
     void Promise.resolve().then(() => {
-      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
-        setControlPlaneLoading(true);
-        setControlPlaneError(null);
-      }
+      if (controller.signal.aborted) return;
+      setControlPlaneOrganizationId(null);
+      setPlans([]);
+      setSubscription(null);
+      setSubscriptionEvents([]);
+      setAuditEvents([]);
+      setControlPlaneError(null);
+      setControlPlaneLoading(canViewControlPlane);
     });
+
+    if (!canViewControlPlane || organizationId === null) {
+      return () => controller.abort();
+    }
+
     void Promise.allSettled([
       getPlans(controller.signal),
       getOrganizationSubscription(organizationId, controller.signal),
@@ -256,6 +269,7 @@ export default function OrganizationWorkspace() {
       if (auditResult.status === "fulfilled") setAuditEvents(auditResult.value.results);
       else failures.push(`Audit history: ${errorMessage(auditResult.reason)}`);
       setControlPlaneError(failures.length ? failures.join(" · ") : null);
+      setControlPlaneOrganizationId(organizationId);
     }).finally(() => {
       if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
         setControlPlaneLoading(false);
