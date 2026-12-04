@@ -87,6 +87,8 @@ export default function App() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const checkoutInFlightRef = useRef(new Set<number>());
+  const checkoutAttemptsRef = useRef<Record<number, { orderKey: string; paymentKey: string; order?: Order }>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(() => getProviderReturnStatus()
     ? { kind: "info", message: "The payment provider redirected back to TREVYQO. This browser return is not proof of payment; refresh your order status while the signed server webhook is verified." }
@@ -394,20 +396,33 @@ export default function App() {
       setNotice({ kind: "info", message: "Sign in or create an account before placing an order." });
       return;
     }
+    if (checkoutInFlightRef.current.has(listing.id)) return;
+    checkoutInFlightRef.current.add(listing.id);
     setBusy(true);
     setNotice(null);
+    const checkout = checkoutAttemptsRef.current[listing.id] ?? {
+      orderKey: makeIdempotencyKey(),
+      paymentKey: makeIdempotencyKey(),
+    };
+    checkoutAttemptsRef.current[listing.id] = checkout;
     try {
-      const order = await createOrder(listing.id, makeIdempotencyKey());
+      const order = checkout.order ?? await createOrder(listing.id, checkout.orderKey);
+      // Retain the created order and both idempotency keys if a later network
+      // request fails. A retry resumes this checkout instead of creating a
+      // second order or payment attempt.
+      checkoutAttemptsRef.current[listing.id] = { ...checkout, order };
       if (order.status !== "awaiting_payment") {
+        delete checkoutAttemptsRef.current[listing.id];
         setNotice({ kind: "info", message: `Order ${order.id} already exists with status: ${order.status}.` });
         await refreshOrders();
         setOrdersLoading(true);
         setView("orders");
         return;
       }
-      const attempt = await startPayment(order.id, makeIdempotencyKey());
+      const attempt = await startPayment(order.id, checkout.paymentKey);
       setPaymentAttempt(attempt);
       if (attempt.checkout_url && attempt.status === "pending") {
+        delete checkoutAttemptsRef.current[listing.id];
         setNotice({ kind: "info", message: "Payment session created. Complete payment on the official HesabPay checkout page; this site will not mark an order paid from a browser redirect." });
         window.location.assign(attempt.checkout_url);
       } else {
@@ -418,6 +433,7 @@ export default function App() {
     } catch (reason) {
       setNotice({ kind: "error", message: messageOf(reason) });
     } finally {
+      checkoutInFlightRef.current.delete(listing.id);
       setBusy(false);
     }
   }
@@ -430,6 +446,8 @@ export default function App() {
 
   function signOut() {
     sessionGenerationRef.current += 1;
+    checkoutInFlightRef.current.clear();
+    checkoutAttemptsRef.current = {};
     clearSession();
     setUser(null);
     setOrders([]);
