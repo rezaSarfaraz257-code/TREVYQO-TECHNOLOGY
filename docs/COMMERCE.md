@@ -80,6 +80,6 @@ The API deliberately distinguishes **an order the caller cannot access** from **
 - New request: `201`; an idempotent retry by the same buyer returns `200`.
 - Reusing a buyer's idempotency key for a different refund is a `409` conflict.
 
-Refund review states are `requested`, `approved`, and `rejected`. Execution is separate from review: `executing`, `succeeded`, `rejected`, or `unknown` (reconciliation required). An approved request does not mean money was refunded. The `provider_refund_executed` field is true only after a provider-confirmed successful execution and corresponding ledger reversal. Unknown outcomes are never automatically retried.
+Refund review states are `requested`, `approved`, and `rejected`. Execution is separate from review: `executing`, `succeeded`, `rejected`, or `unknown` (reconciliation required). An approved request does not mean money was refunded. The `provider_refund_executed` field is true only when the provider-confirmed refund transaction matches the execution and a corresponding immutable ledger reversal exists with matching order/payment snapshots and balanced debit/credit entries. An execution status alone is not sufficient to claim that funds were refunded. Unknown outcomes are never automatically retried.
 
 All status reads are buyer-scoped. Staff review/execution routes require staff authorization. No live refund, seller payout, or transfer is enabled by this API contract.
