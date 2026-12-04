@@ -1,5 +1,34 @@
 # Agent 4 QA checkpoint — 2026-12-05
 
+## Clean-mainline acceptance candidate — PR #54
+
+The earlier diverged Agent 4 branch/PR #35 is superseded for review by clean branch `completion/agent-4-production-acceptance-clean-20261205`, PR [#54](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/54).
+
+- Tested source SHA: `69eb3c1476a51eda287084311f89544a5776cdea`.
+- Base SHA: `a17def1da840f5629b4952ab06b960708263ad19`.
+- Branch comparison at creation: 13 commits ahead / 0 behind; exactly 13 Agent 4-owned paths changed. No Backend/Frontend runtime, commerce/payment business logic, or other agent-owned files are modified.
+- The branch inherits the already-merged mainline CORS `idempotency-key` fix and refund API contract changes; Agent 4 did not edit those runtime paths.
+
+### Exact-head pull request CI — all PASS
+
+| Workflow | Run | Result |
+|---|---:|---|
+| Browser E2E | [47435398821](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435398821) | PASS |
+| Quality (Backend, PostgreSQL 16 integration/migrations, Frontend typecheck/lint/build) | [47435398846](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435398846) | PASS |
+| QA operations scripts | [47435398868](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435398868) | PASS |
+| Security (Gitleaks, Bandit, Python and JavaScript dependency audits) | [47435398920](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435398920) | PASS |
+
+Browser E2E JUnit evidence: **28 tests, 0 failures, 0 skipped, 0 errors**. Artifact [15895513844](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435398821/artifacts/15895513844), SHA-256 `b62c769edfbfc7c99f11cd2d5e23825e6e1c016c5e08b6693f37df825de5e661`, retained through 2026-12-18. The equivalent push-triggered E2E and security workflows also passed on the same exact SHA (runs [47435358917](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435358917) and [47435359378](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47435359378)).
+
+### Release decision remains separate
+
+**QA code/CI candidate: PASS. Production release: NO-GO until external evidence is supplied.** Automated CI is not a substitute for real HesabPay sandbox payment/refund/webhook replay, private object-storage authorization, live ClamAV/EICAR quarantine, production-sourced PostgreSQL restore with measured RPO/RTO and ledger reconciliation, staging deployment/rollback, independent security review, manual keyboard/accessibility review, and financial/accounting approval.
+
+PR #35 is a stale, diverged draft and is superseded by PR #54; it must not be merged. PR #54 remains a draft pending final maintainer review and required repository merge protections.
+
+---
+
+
 ## Latest verification update — exact Agent 4 HEAD
 
 This section supersedes older pending-run snapshots and records the latest verification against `a6f7dc21c5caa8297fbabb4533ec3563a2225201`. All CI results below were fetched after completion and tied to this exact source SHA.
