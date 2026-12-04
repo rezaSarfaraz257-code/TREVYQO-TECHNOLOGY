@@ -2,7 +2,7 @@ name: Agent 4 security gates
 
 on:
   push:
-    branches: ["agent-4/**", "phase12/**"]
+    branches: ["agent-2/**", "agent-4/**", "completion/**", "phase12/**"]
   pull_request:
     branches: ["main"]
   workflow_dispatch:
@@ -21,6 +21,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -39,13 +43,24 @@ jobs:
         working-directory: Frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Generate a lockfile from exact package manifest versions
+      - name: Resolve a lockfile from the committed package manifest
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Audit dependency tree (high and critical vulnerabilities fail)
         run: npm audit --audit-level=high
+      - name: Publish generated lockfile for Agent 2 validation
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-4-generated-frontend-lockfile
+          path: Frontend/package-lock.json
+          if-no-files-found: warn
+          retention-days: 7
 
   secret-scan:
     name: Git history secret scan
@@ -54,8 +69,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Scan repository history for exposed secrets
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  backend-static-security:
+    name: Python high-severity static security scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned Bandit scanner
+        run: python -m pip install bandit==1.8.6
+      - name: Scan backend for high-severity findings
+        run: bandit -r Backend -lll -f json -o bandit-report.json
+      - name: Upload static security report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-4-bandit-report
+          path: bandit-report.json
+          if-no-files-found: warn
+          retention-days: 14
