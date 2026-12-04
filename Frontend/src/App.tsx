@@ -368,7 +368,7 @@ export default function App() {
         });
         return next;
       });
-    }));
+    });
     return () => {
       active = false;
       controller.abort();
