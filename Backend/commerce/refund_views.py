@@ -32,7 +32,9 @@ def refund_execution_is_accounted(execution):
     refund = execution.refund_request
     original = reversal.original_journal
     if (
-        original.order_id != refund.order_id
+        refund.amount_minor_units != execution.amount_minor_units
+        or refund.currency != execution.currency
+        or original.order_id != refund.order_id
         or original.payment_attempt_id != refund.payment_attempt_id
         or original.provider_transaction_id != execution.original_transaction_id
         or original.gross_minor_units != execution.amount_minor_units
