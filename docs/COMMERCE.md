@@ -37,6 +37,10 @@ The server reads the price, currency, title, item type, seller, and publication 
 - Unpublished, archived, suspended-seller, or inactive-category listings are not orderable.
 - A seller cannot order their own listing.
 
+## Cross-origin browser contract
+
+The API accepts browser origins only from the explicit `CORS_ALLOWED_ORIGINS` allowlist; wildcard origins are not supported. For order creation, payment initiation, and refund submission, the CORS preflight must preserve django-cors-headers' default allowed headers and additionally permit `Idempotency-Key`. An allowed browser origin must be able to preflight `POST` with `Authorization`, `Content-Type`, and `Idempotency-Key`; an unlisted origin must not receive `Access-Control-Allow-Origin`. The regression suite covers all three commerce write routes. A successful preflight only authorizes the browser to send the request: JWT authentication, buyer ownership checks, request validation, and idempotency enforcement remain mandatory.
+
 ## Snapshot and money invariants
 
 The order stores an immutable snapshot of item title, item kind, unit price, currency, and quantity. Later listing edits do not rewrite historical order terms. Amounts are integer minor units; no floating-point values are accepted or calculated. Current checkout supports one listing and quantity one per order.
