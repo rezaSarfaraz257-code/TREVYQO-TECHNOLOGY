@@ -142,6 +142,8 @@ Use managed PostgreSQL automated backups and point-in-time recovery where availa
 
 Use a trusted Linux operator host with PostgreSQL client tools, age, GNU coreutils, and a protected libpq password file. Use separate least-privilege backup and restore roles. The scripts enforce a mode-0600 PGPASSFILE, mode-0700 backup directory, and stream the custom-format dump through age so no plaintext archive is written to disk.
 
+**Verify PostgreSQL TLS, not merely encryption.** Require TLS at the managed database provider and use libpq certificate and hostname verification for operator connections. Obtain the provider's trusted CA certificate through its authenticated control plane, store it as a protected operator-managed file, and set `PGSSLMODE=verify-full` plus `PGSSLROOTCERT=/path/to/provider-ca.pem` for both backup and restore commands. Confirm the certificate hostname matches `PGHOST`; do not downgrade to `require`, `prefer`, or `disable` to work around certificate errors. For Django, configure the provider-supported PostgreSQL SSL mode and CA through the server-side `DATABASE_URL`/database options, then verify the effective connection policy without printing credentials. If the provider uses a documented system trust store, follow its supported CA procedure rather than inventing a certificate path.
+
 ```bash
 export PGHOST="managed-postgres-host"
 export PGPORT="5432"
