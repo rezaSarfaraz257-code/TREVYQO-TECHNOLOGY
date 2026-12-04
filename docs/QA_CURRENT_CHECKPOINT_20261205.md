@@ -1,5 +1,40 @@
 # Agent 4 QA checkpoint — 2026-12-05
 
+## Latest verification update — exact Agent 4 HEAD
+
+This section supersedes older pending-run snapshots and records the latest verification against `a6f7dc21c5caa8297fbabb4533ec3563a2225201`. All CI results below were fetched after completion and tied to this exact source SHA.
+
+- Quality PR run [47433546368](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433546368): **PASS** — Frontend typecheck/lint/build, PostgreSQL 16 migrations/integration tests, Backend tests and Django checks.
+- Security PR run [47433545955](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433545955): **PASS** — Python dependency audit, high-severity Bandit scan, Gitleaks history scan and JavaScript dependency audit.
+- QA operations run [47433545936](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433545936): **PASS** — production database fail-closed checks and backup/restore script safety. These are isolated/stubbed safety checks, not a production restore.
+- Browser E2E PR run [47433546464](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433546464): **FAIL** — 22 passed and 6 failed across desktop/mobile projects. Failure evidence artifact: [15894501956](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433546464/artifacts/15894501956).
+- Matching push-triggered browser run [47433538811](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433538811): **FAIL**, same failure pattern. Evidence artifact: [15895520635](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47433538811/artifacts/15895520635).
+
+### Browser failure diagnosis
+
+The failures are not a flaky selector-only issue:
+
+1. CORS preflights for orders, payments and refunds return HTTP 200 and allow the configured origin and POST, but omit `idempotency-key` from `Access-Control-Allow-Headers`. The browser therefore blocks the actual POST.
+2. The checkout journey consequently fails with browser `Failed to fetch` and cannot verify the fail-closed unpaid-order result.
+3. Refund POST is blocked with `net::ERR_FAILED`; the order card never reaches the requested state. The preceding refund GET 404 is the known no-refund-yet response, not the cause.
+
+The current `main` branch's `Backend/config/settings.py` includes `CORS_ALLOW_HEADERS = (*default_headers, "idempotency-key")`; the Agent 4 branch's corresponding file does not. This is confirmed branch drift, not a QA-owned runtime defect. Agent 4 did not and must not edit Backend/Frontend runtime files. The fix is already present on `main`, so the next safe action is a reviewed synchronization/integration of the current mainline into the Agent 4 candidate followed by a fresh exact-head E2E run. Do not weaken or skip the CORS assertion to make CI green.
+
+### Branch and merge state
+
+- Agent 4 branch HEAD: `a6f7dc21c5caa8297fbabb4533ec3563a2225201`.
+- `main` HEAD observed by compare: `a17def1da840f5629b4952ab06b960708263ad19`.
+- Compare status: **diverged**, 109 commits ahead / 13 behind; merge base `8a395db39f94d5a371b5166c3110457c32394c54`.
+- PR #35 remains open and Draft; GitHub reports mergeable, but this does not override failed browser checks or external release blockers.
+- Do not force-push, rebase, merge, or claim acceptance based solely on the mergeable flag. Keep the branch scoped to QA-owned files and resolve the 13-commit drift through a reviewed integration before final merge.
+
+### Updated decision
+
+**NO-GO — do not merge PR #35 or release.** Quality, security and QA-operations workflows passed on the exact SHA, but browser E2E failed on the exact SHA. In addition, real HesabPay sandbox payment/refund/webhook replay, private R2/S3 authorization, live ClamAV/EICAR quarantine, production-sourced PostgreSQL restore with measured RPO/RTO and ledger reconciliation, staging deployment/rollback, independent security review, manual keyboard/accessibility acceptance, and financial/accounting approval remain unverified.
+
+---
+
+
 ## Decision
 
 **NO-GO.** This is an evidence checkpoint, not a production certification. Do not merge PR #35 or deploy a release candidate.
