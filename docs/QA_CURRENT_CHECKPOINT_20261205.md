@@ -128,3 +128,49 @@ The source review confirms the refunds URL is registered, its view supports GET 
 - External HesabPay sandbox, private object storage, ClamAV/EICAR, production restore with measured RPO/RTO, staging/rollback, independent security/accessibility review, and accounting approval remain unverified.
 
 **Decision remains NO-GO.** PR #35 stays Draft and unmerged. Do not merge based on the mergeable flag or green non-browser jobs while a P1 browser blocker and mandatory external evidence remain unresolved.
+
+
+## Superseding live recheck — 2026-12-05 (exact PR #35 head `6ed4e61940da2c2822f9a69bd21bac0d4d4f3e37`)
+
+This section supersedes earlier SHA, CI-pending, and branch-divergence snapshots above.
+
+- PR #35 remains OPEN and Draft; GitHub reports `mergeable=true`, which is not a release approval.
+- Exact Agent 4 head: `6ed4e61940da2c2822f9a69bd21bac0d4d4f3e37`.
+- Main head observed: `e50acf7bf535b40cfdd3722243a407432247bd45`.
+- Compare: **78 commits ahead / 11 behind**, status `diverged`.
+- Changed-file audit remains 13 QA-owned paths only: Agent 4 workflows, QA/release docs, `e2e/**`, and `scripts/qa/**`. No Backend/Frontend runtime paths or other-agent branches were modified.
+
+### Exact-head CI results
+
+- Quality [47413652702](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47413652702): **PASS** — backend checks/tests, PostgreSQL migration/integration and frontend typecheck/lint/build all completed successfully.
+- Security [47413652655](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47413652655): **PASS** — four security jobs completed successfully.
+- QA operations [47413652744](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47413652744): **PASS** — both QA operations jobs completed successfully.
+- Browser E2E [47413652660](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47413652660): **FAIL** — 22 passed, 5 failed, 1 skipped. PostgreSQL startup/migrations, fixture seeding, query profiling, frontend production build and browser installation all passed. The failure artifact is [15883815381](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47413652660/artifacts/15883815381).
+
+### Browser failure analysis
+
+The job log confirms the failures are not an installation or database setup problem:
+
+- Desktop and mobile CORS regression tests still receive an `Access-Control-Allow-Headers` list without `idempotency-key`.
+- Desktop and mobile checkout requests end in browser `Failed to fetch`, rather than the expected safe “HesabPay merchant credentials are not configured” response.
+- The refund POST has no HTTP response: Playwright captured `net::ERR_FAILED` for `POST /api/v1/orders/{id}/refunds/`; the UI never reaches `Refund request: requested`.
+- One mobile refund/download scenario is intentionally skipped and is not counted as coverage or a pass.
+
+These results reproduce the expected behavior of the old Agent 4 branch: it does not contain the backend CORS correction.
+
+### Agent 1 PR #47 integration dependency
+
+A fresh check found PR [#47](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/47), head `08b3484fe7dc05e958604c22369cc0d909e29a69`, OPEN and not merged. Its five changed files are Backend-owned plus `docs/COMMERCE.md`; Agent 4 did not edit them.
+
+PR #47 proposes:
+- preserving django-cors-headers defaults while adding `idempotency-key`;
+- OPTIONS regression coverage for order, payment and refund endpoints, including rejection of untrusted origins;
+- explicit refund API status/error contracts and tests.
+
+Its PR description reports backend/PostgreSQL, frontend, security and QA operations checks passing, but explicitly says the real-browser acceptance run remains outstanding. **The Agent 4 head tested above does not contain PR #47**, so its failing browser result neither tests nor disproves that proposed fix.
+
+Safe next sequence: wait for the Backend owner to merge/land PR #47 through its own review process; then synchronize Agent 4 with the resulting main history without force-pushing or rewriting concurrent work; rerun full browser E2E on that exact integrated SHA. Do not merge PR #35 as a substitute for that verification.
+
+### Release decision
+
+**NO-GO; PR #35 remains Draft and unmerged.** Even after browser acceptance passes, external HesabPay sandbox payment/refund evidence, private storage access controls, ClamAV/EICAR quarantine, production restore with measured RPO/RTO, staging/rollback evidence, independent security/accessibility review and accounting approval remain outstanding. No production credentials or real financial transactions were used.
