@@ -87,8 +87,44 @@ const API_BASE_URL = (
 const ACCESS_KEY = "trevyqo_access";
 const REFRESH_KEY = "trevyqo_refresh";
 
+// Keep the current tab functional when browser storage is blocked (private mode,
+// embedded webviews, or restrictive privacy settings). Persistence is best-effort;
+// tokens remain in memory only until the page is closed in that case.
+const volatileTokens = new Map<string, string>();
+
+function readToken(key: string): string | null {
+  try {
+    const stored = window.localStorage.getItem(key);
+    if (stored) {
+      volatileTokens.set(key, stored);
+      return stored;
+    }
+  } catch {
+    // Fall back to the in-memory session for this tab.
+  }
+  return volatileTokens.get(key) ?? null;
+}
+
+function writeToken(key: string, value: string) {
+  volatileTokens.set(key, value);
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Authentication remains usable for this tab, but will not survive reload.
+  }
+}
+
+function removeToken(key: string) {
+  volatileTokens.delete(key);
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // The in-memory credential is still cleared.
+  }
+}
+
 export function hasSession() {
-  return Boolean(localStorage.getItem(ACCESS_KEY) && localStorage.getItem(REFRESH_KEY));
+  return Boolean(readToken(ACCESS_KEY) && readToken(REFRESH_KEY));
 }
 
 let sessionGeneration = 0;
@@ -97,15 +133,15 @@ let refreshInFlight: { generation: number; promise: Promise<string | null> } | n
 export function clearSession() {
   sessionGeneration += 1;
   refreshInFlight = null;
-  localStorage.removeItem(ACCESS_KEY);
-  localStorage.removeItem(REFRESH_KEY);
+  removeToken(ACCESS_KEY);
+  removeToken(REFRESH_KEY);
 }
 
 function saveTokens(tokens: { access: string; refresh: string }) {
   sessionGeneration += 1;
   refreshInFlight = null;
-  localStorage.setItem(ACCESS_KEY, tokens.access);
-  localStorage.setItem(REFRESH_KEY, tokens.refresh);
+  writeToken(ACCESS_KEY, tokens.access);
+  writeToken(REFRESH_KEY, tokens.refresh);
 }
 
 function clearSessionIfCurrent(generation: number) {
@@ -118,7 +154,7 @@ function refreshAccessToken(): Promise<string | null> {
   if (refreshInFlight?.generation === generation) return refreshInFlight.promise;
 
   const promise = (async () => {
-    const refresh = localStorage.getItem(REFRESH_KEY);
+    const refresh = readToken(REFRESH_KEY);
     if (!refresh) return null;
     const response = await fetch(`${API_BASE_URL}/auth/token/refresh/`, {
       method: "POST",
@@ -136,8 +172,8 @@ function refreshAccessToken(): Promise<string | null> {
       clearSessionIfCurrent(generation);
       return null;
     }
-    localStorage.setItem(ACCESS_KEY, payload.access);
-    if (payload.refresh) localStorage.setItem(REFRESH_KEY, payload.refresh);
+    writeToken(ACCESS_KEY, payload.access);
+    if (payload.refresh) writeToken(REFRESH_KEY, payload.refresh);
     return payload.access;
   })();
 
@@ -155,10 +191,10 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const access = localStorage.getItem(ACCESS_KEY);
+  const access = readToken(ACCESS_KEY);
   if (access) headers.set("Authorization", `Bearer ${access}`);
   let response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
-  if (response.status === 401 && retry && localStorage.getItem(REFRESH_KEY)) {
+  if (response.status === 401 && retry && readToken(REFRESH_KEY)) {
     const renewed = await refreshAccessToken();
     if (renewed) {
       headers.set("Authorization", `Bearer ${renewed}`);
