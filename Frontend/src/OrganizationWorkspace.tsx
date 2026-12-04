@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import {
   createOrganization, createWorkspace, getOrganizationMemberships, getOrganizations,
   getWorkspaces, removeOrganizationMembership, updateOrganizationMembership,
-  updateWorkspace, deleteWorkspace,
+  updateWorkspace, deleteWorkspace, getPlans, getOrganizationSubscription,
+  getSubscriptionEvents, getOrganizationAuditEvents,
   type Organization, type OrganizationMembership, type Workspace,
+  type Plan, type OrganizationSubscription, type SubscriptionEvent, type OrganizationAuditEvent,
 } from "./api";
 
 function errorMessage(error: unknown) {
@@ -49,6 +51,12 @@ export default function OrganizationWorkspace() {
   const savingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [subscription, setSubscription] = useState<OrganizationSubscription | null>(null);
+  const [subscriptionEvents, setSubscriptionEvents] = useState<SubscriptionEvent[]>([]);
+  const [auditEvents, setAuditEvents] = useState<OrganizationAuditEvent[]>([]);
+  const [controlPlaneLoading, setControlPlaneLoading] = useState(false);
+  const [controlPlaneError, setControlPlaneError] = useState<string | null>(null);
   const selected = organizations.find((item) => item.id === selectedId) ?? null;
 
   const loadWorkspaces = useCallback(async (organizationId: number) => {
@@ -220,6 +228,43 @@ export default function OrganizationWorkspace() {
   const visibleWorkspaces = workspaceOrganizationId === selectedId ? workspaces : [];
   const visibleMemberships = membershipOrganizationId === selectedId ? memberships : [];
 
+  useEffect(() => {
+    if (!selected || !["owner", "admin"].includes(selected.role)) {
+      setPlans([]);
+      setSubscription(null);
+      setSubscriptionEvents([]);
+      setAuditEvents([]);
+      setControlPlaneError(null);
+      setControlPlaneLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    const organizationId = selected.id;
+    setControlPlaneLoading(true);
+    setControlPlaneError(null);
+    void Promise.all([
+      getPlans(controller.signal),
+      getOrganizationSubscription(organizationId, controller.signal),
+      getSubscriptionEvents(organizationId, controller.signal),
+      getOrganizationAuditEvents(organizationId, controller.signal),
+    ]).then(([planResult, currentSubscription, eventResult, auditResult]) => {
+      if (controller.signal.aborted || selectedOrganizationIdRef.current !== organizationId) return;
+      setPlans(planResult.results);
+      setSubscription(currentSubscription);
+      setSubscriptionEvents(eventResult.results);
+      setAuditEvents(auditResult.results);
+    }).catch((reason: unknown) => {
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setControlPlaneError(errorMessage(reason));
+      }
+    }).finally(() => {
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setControlPlaneLoading(false);
+      }
+    });
+    return () => controller.abort();
+  }, [selected]);
+
   async function handleCreateOrganization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -389,6 +434,49 @@ export default function OrganizationWorkspace() {
             </article>)}</div>}
         <p className="muted">The backend enforces owner-only changes and prevents removal or demotion of the final owner. Invitations are not available because no invitation API is exposed.</p>
       </div>}
+      {selected && ["owner", "admin"].includes(selected.role) && <section className="seller-offers" aria-busy={controlPlaneLoading}>
+        <div className="section-heading"><div><h3>Subscription & access</h3><p className="muted">Read-only billing lifecycle and plan entitlements</p></div>
+          <button className="secondary-button" type="button" disabled={controlPlaneLoading} onClick={() => {
+            setSelectedId(null);
+            selectedOrganizationIdRef.current = null;
+            window.setTimeout(() => {
+              selectedOrganizationIdRef.current = selected.id;
+              setSelectedId(selected.id);
+            }, 0);
+          }}>{controlPlaneLoading ? "Loading…" : "Refresh status"}</button>
+        </div>
+        {controlPlaneError && <div className="notice" role="alert"><strong>Control-plane data unavailable</strong><span>{controlPlaneError}</span></div>}
+        {controlPlaneLoading ? <div className="empty-state" role="status">Loading subscription and audit records…</div> : <>
+          <div className="seller-grid">
+            <article className="seller-form"><small>Current subscription</small>
+              {subscription ? <><h3>{subscription.plan_name}</h3><span className="status-pill">{subscription.status.replaceAll("_", " ")}</span>
+                <p className="muted">Plan code: {subscription.plan_code}</p>
+                <p className="muted">Period ends: {subscription.current_period_end ? new Date(subscription.current_period_end).toLocaleString() : "Not set"}</p>
+              </> : <p className="muted">No subscription record is available. No paid entitlement is inferred.</p>}
+            </article>
+            <article className="seller-form"><small>Available plans</small>
+              {plans.length ? plans.map(plan => <div className="asset-status-row" key={plan.code}>
+                <strong>{plan.name}</strong><span className="muted">{plan.code} · {plan.monthly_price_minor_units.toLocaleString()} {plan.currency} / month</span>
+              </div>) : <p className="muted">No active plans are currently published.</p>}
+            </article>
+          </div>
+          <div className="seller-grid">
+            <article className="seller-form"><h3>Subscription history</h3>
+              {subscriptionEvents.length ? subscriptionEvents.map(event => <div className="asset-status-row" key={event.id}>
+                <strong>{event.event_type.replaceAll("_", " ")}</strong>
+                <span className="muted">{event.from_status || "—"} → {event.to_status} · {new Date(event.created_at).toLocaleString()}</span>
+              </div>) : <p className="muted">No subscription lifecycle events recorded.</p>}
+            </article>
+            <article className="seller-form"><h3>Organization audit history</h3>
+              {auditEvents.length ? auditEvents.map(event => <div className="asset-status-row" key={event.id}>
+                <strong>{event.action.replaceAll("_", " ")}</strong>
+                <span className="muted">{event.target_type} {event.target_id} · {new Date(event.created_at).toLocaleString()}</span>
+              </div>) : <p className="muted">No audit events returned for this organization.</p>}
+            </article>
+          </div>
+        </>}
+        <p className="muted">Plan and subscription records are informational. No billing provider is connected, and this interface cannot activate, renew, or pay for a subscription.</p>
+      </section>}
       {selected && <div className="notice">
         <strong>Administration boundaries</strong>
         <span>Membership management and workspace editing/deletion use live tenant-scoped backend endpoints. Invitations, organization settings, and audit-history retrieval remain unavailable and are not simulated.</span>
