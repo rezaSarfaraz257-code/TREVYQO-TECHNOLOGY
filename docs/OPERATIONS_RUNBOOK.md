@@ -53,6 +53,7 @@ Production requires:
 - `PRIVATE_ASSET_STORAGE_BUCKET` set to a dedicated private bucket.
 - `PRIVATE_ASSET_STORAGE_REGION` for AWS S3, or an HTTPS `PRIVATE_ASSET_STORAGE_ENDPOINT_URL` for a compatible provider.
 - `PRIVATE_ASSET_STORAGE_PATH_STYLE=true` only when the selected provider requires it.
+- For Cloudflare R2, use `PRIVATE_ASSET_STORAGE_REGION=auto`, `PRIVATE_ASSET_STORAGE_ENDPOINT_URL=https://<Cloudflare-account-id>.r2.cloudflarestorage.com`, `PRIVATE_ASSET_STORAGE_PATH_STYLE=false`, and `PRIVATE_ASSET_STORAGE_SERVER_SIDE_ENCRYPTION=false`. Inject `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` as backend-only secrets from a bucket-scoped R2 API token. R2 manages encryption at rest; disabling the AWS-specific `ServerSideEncryption: AES256` request header avoids sending an unsupported S3 parameter. Do not put the account ID or bucket credentials in frontend variables.
 - Cloud credentials or workload identity injected server-side with least-privilege access to the required bucket/prefix only.
 - `CLAMDSCAN_BINARY` and `CLAMAV_SCAN_TIMEOUT_SECONDS` matching the installed scanner runtime.
 
