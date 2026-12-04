@@ -719,6 +719,7 @@ function SellerStudio({
   const [ordersBusy, setOrdersBusy] = useState(true);
   const [ledgerSummary, setLedgerSummary] = useState<SellerLedgerSummary | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [assetErrors, setAssetErrors] = useState<Record<number, string>>({});
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshLedger = useCallback(async () => {
@@ -779,8 +780,8 @@ function SellerStudio({
             .then((result) => {
               if (active) setAssets((current) => ({ ...current, [listing.id]: result }));
             })
-            .catch(() => {
-              if (active) setAssets((current) => ({ ...current, [listing.id]: [] }));
+            .catch((reason: unknown) => {
+              if (active) setAssetErrors((current) => ({ ...current, [listing.id]: messageOf(reason) }));
             });
         }
       });
@@ -824,6 +825,7 @@ function SellerStudio({
     try {
       const asset = await uploadListingAsset(listingId, file);
       setAssets((current) => ({ ...current, [listingId]: [...(current[listingId] ?? []), asset] }));
+      setAssetErrors((current) => { const next = { ...current }; delete next[listingId]; return next; });
       onNotice({ kind: "success", message: "File uploaded to private quarantine. It is not downloadable until the malware scan succeeds." });
     } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
     finally { setBusy(false); }
@@ -834,9 +836,11 @@ function SellerStudio({
     try {
       const currentAssets = await getListingAssets(listingId);
       setAssets((current) => ({ ...current, [listingId]: currentAssets }));
+      setAssetErrors((current) => { const next = { ...current }; delete next[listingId]; return next; });
       onNotice({ kind: "info", message: "File scan statuses have been refreshed from the server." });
     } catch (reason) {
-      onNotice({ kind: "error", message: messageOf(reason) });
+      setAssetErrors((current) => ({ ...current, [listingId]: messageOf(reason) }));
+      onNotice({ kind: "error", message: `Unable to refresh private assets: ${messageOf(reason)}` });
     } finally {
       setBusy(false);
     }
@@ -949,7 +953,8 @@ function SellerStudio({
             <span className="asset-status">{asset.original_filename}<small>{asset.scan_status.replaceAll("_", " ")}</small></span>
             {(listing.status === "draft" || listing.status === "rejected") && <button className="text-button" type="button" disabled={busy} onClick={() => void removeFile(listing.id, asset.id)}>Remove</button>}
           </div>)}
-          {(assets[listing.id] ?? []).length === 0 && <span className="muted">No active private assets attached.</span>}
+          {assetErrors[listing.id] && <div className="notice" role="alert"><strong>Private assets could not be loaded</strong><span>{assetErrors[listing.id]}</span></div>}
+          {(assets[listing.id] ?? []).length === 0 && !assetErrors[listing.id] && <span className="muted">No active private assets attached.</span>}
         </div>}
         {(listing.status === "draft" || listing.status === "rejected") && <div className="seller-offer-actions">
           <button className="secondary-button" disabled={busy} onClick={() => setEditingListing(listing)}>Edit draft</button>
