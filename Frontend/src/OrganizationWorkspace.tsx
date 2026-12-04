@@ -232,8 +232,12 @@ export default function OrganizationWorkspace() {
     if (!selected || !["owner", "admin"].includes(selected.role)) return;
     const controller = new AbortController();
     const organizationId = selected.id;
-    setControlPlaneLoading(true);
-    setControlPlaneError(null);
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted && selectedOrganizationIdRef.current === organizationId) {
+        setControlPlaneLoading(true);
+        setControlPlaneError(null);
+      }
+    });
     void Promise.allSettled([
       getPlans(controller.signal),
       getOrganizationSubscription(organizationId, controller.signal),
