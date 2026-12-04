@@ -411,12 +411,12 @@ export default function App() {
     checkoutInFlightRef.current.add(listing.id);
     setBusy(true);
     setNotice(null);
-    const checkout = checkoutAttemptsRef.current[listing.id] ?? {
-      orderKey: makeIdempotencyKey(),
-      paymentKey: makeIdempotencyKey(),
-    };
-    checkoutAttemptsRef.current[listing.id] = checkout;
     try {
+      const checkout = checkoutAttemptsRef.current[listing.id] ?? {
+        orderKey: makeIdempotencyKey(),
+        paymentKey: makeIdempotencyKey(),
+      };
+      checkoutAttemptsRef.current[listing.id] = checkout;
       const order = checkout.order ?? await createOrder(listing.id, checkout.orderKey);
       // Retain the created order and both idempotency keys if a later network
       // request fails. A retry resumes this checkout instead of creating a
