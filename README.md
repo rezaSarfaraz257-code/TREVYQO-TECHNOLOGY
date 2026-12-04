@@ -65,9 +65,9 @@ docs/          architecture, decisions, security, product scope
 
 ## Production private asset storage
 
-Production uses a private S3-compatible object-storage bucket for digital assets. Cloudflare R2 is supported alongside AWS S3.
+The production default is `PRIVATE_ASSET_STORAGE_BACKEND=disabled`: the API can start, but private digital-asset operations remain unavailable until a durable private bucket has passed deployed acceptance. Production explicitly rejects the ephemeral filesystem backend. Cloudflare R2 is supported through the S3-compatible adapter alongside AWS S3; support in code is not evidence that a bucket is provisioned or operational.
 
-For Cloudflare R2, provision a private bucket and configure these Render backend environment variables:
+Only after a dedicated private bucket, least-privilege policy, and real deployed upload/read/delete plus unauthorized-access checks pass, configure these backend-only environment variables for Cloudflare R2:
 
 - `PRIVATE_ASSET_STORAGE_BACKEND=s3`
 - `PRIVATE_ASSET_STORAGE_BUCKET=<private R2 bucket name>`
@@ -80,7 +80,7 @@ For Cloudflare R2, provision a private bucket and configure these Render backend
 
 Create an R2 API token scoped only to the required bucket with object read/write permissions. Keep the bucket private; do not configure a public custom domain for buyer assets. Downloads are streamed through the authenticated Django endpoint only after buyer ownership, paid/fulfilled order state, active asset state, malware-scan readiness, and download-limit checks. The storage adapter does not expose public object URLs; bucket objects remain private. R2 manages encryption at rest automatically, so the AWS-specific `ServerSideEncryption: AES256` request parameter must be disabled for R2. The setting defaults to enabled for AWS S3 and can be explicitly disabled for compatible providers that manage encryption themselves.
 
-Do not put credentials or connection strings in source control. Configure them only in the hosting provider's secret environment settings. Object storage provisioning does not replace the separate ClamAV malware-scanning and acceptance requirements described in the production-readiness gates.
+Do not put credentials or connection strings in source control. Configure them only in the hosting provider's secret environment settings. Keep the backend on `disabled` until the acceptance evidence is recorded; never switch to `s3` based solely on the presence of environment variables. Object storage provisioning does not replace the separate ClamAV malware-scanning and acceptance requirements described in the production-readiness gates.
 
 ## Non-negotiable engineering rules
 

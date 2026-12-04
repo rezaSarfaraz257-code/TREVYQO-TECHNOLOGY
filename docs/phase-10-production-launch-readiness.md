@@ -6,7 +6,7 @@ Phase 10 prepares the marketplace for controlled deployment and sandbox acceptan
 
 ## Implemented in this phase
 
-- `check_launch_readiness` performs non-destructive checks for a PostgreSQL connection, private S3 configuration and an object write/read/delete round trip, ClamAV daemon ping, and HesabPay sandbox credential configuration.
+- `check_launch_readiness` performs non-destructive checks for a PostgreSQL connection, private S3 configuration and an object write/read/delete round trip, ClamAV daemon ping plus temporary local EICAR test-signature detection, and HesabPay sandbox/refund configuration. The EICAR fixture is created in a temporary local file, never uploaded to object storage, and removed after the scanner invocation.
 - Temporary S3 probes use random object names and are deleted after the check. A cleanup failure is surfaced as a warning.
 - The readiness command never creates a payment, changes an order, or modifies financial ledger state.
 - Live HesabPay checkout and financial webhook processing are guarded by `HESABPAY_LIVE_PAYMENTS_ENABLED`, default false.
@@ -41,7 +41,7 @@ freshclam
 python manage.py scan_digital_assets --limit 100
 ```
 
-Schedule repeated bounded batches with a single-flight/overlap policy appropriate to the deployment. Monitor daemon health, definition-update age, queue age, scan errors, rejected files, and quarantined assets. The readiness command pings clamd; it does not prove definitions are current or that a malicious test file is detected. Before launch, run controlled clean, EICAR test-signature, tampered-digest, missing-object, and timeout tests in an isolated environment.
+Schedule repeated bounded batches with a single-flight/overlap policy appropriate to the deployment. Monitor daemon health, definition-update age, queue age, scan errors, rejected files, and quarantined assets. The readiness command pings clamd and invokes clamdscan against a temporary local EICAR test-signature fixture; this checks signature detection by the configured scanner path but does not prove definitions are current, worker scheduling is healthy, uploaded-object quarantine works, or delivery remains blocked on all failure paths. Before launch, run controlled clean, EICAR test-signature, tampered-digest, missing-object, and timeout tests in an isolated environment.
 
 ### HesabPay sandbox
 
