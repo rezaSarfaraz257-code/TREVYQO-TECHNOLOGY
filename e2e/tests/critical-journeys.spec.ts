@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 const sellerEmail = process.env.E2E_SELLER_EMAIL ?? "seller.e2e@example.test";
 const sellerPassword = process.env.E2E_SELLER_PASSWORD ?? "TrevYqo-E2E-Seller-Password-91!";
 const buyerEmail = process.env.E2E_BUYER_EMAIL ?? "buyer.e2e@example.test";
+const mobileBuyerEmail = process.env.E2E_MOBILE_BUYER_EMAIL ?? "buyer.mobile.e2e@example.test";
 const buyerPassword = process.env.E2E_BUYER_PASSWORD ?? "TrevYqo-E2E-Buyer-Password-91!";
 const productTitle = "E2E Acceptance Product";
 
@@ -139,8 +140,9 @@ test("buyer checkout fails closed without HesabPay credentials and order remains
 });
 
 test("buyer can request refund and download an authorized digital asset", async ({ page, browser }, testInfo) => {
-  test.skip(testInfo.project.name !== "chromium", "Mutates a shared seeded refund fixture; run once per isolated CI database.");
-  await signIn(page, buyerEmail, buyerPassword);
+  const fixtureBuyerEmail = testInfo.project.name === "mobile-chromium" ? mobileBuyerEmail : buyerEmail;
+  const fixtureBuyerPassword = testInfo.project.name === "mobile-chromium" ? "TrevYqo-E2E-Mobile-Buyer-Password-91!" : buyerPassword;
+  await signIn(page, fixtureBuyerEmail, fixtureBuyerPassword);
   await page.getByRole("button", { name: "Orders", exact: true }).click();
 
   const paidOrder = page.locator("article").filter({ hasText: "E2E Paid Download" });
