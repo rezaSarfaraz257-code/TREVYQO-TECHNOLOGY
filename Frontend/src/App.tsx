@@ -178,6 +178,12 @@ export default function App() {
       setRefundReasons({});
       refundRequestsInFlightRef.current.clear();
       refundLoadedRef.current.clear();
+    } catch (reason) {
+      // Keep the existing order data visible and surface refresh failures to the buyer.
+      // This also prevents unhandled promise rejections from button-triggered refreshes.
+      if (generation === sessionGenerationRef.current) {
+        setNotice({ kind: "error", message: `Unable to refresh orders: ${messageOf(reason)}` });
+      }
     } finally {
       if (generation === sessionGenerationRef.current) setOrdersLoading(false);
     }
