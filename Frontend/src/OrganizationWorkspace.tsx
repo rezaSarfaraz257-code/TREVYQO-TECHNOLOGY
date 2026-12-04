@@ -451,7 +451,7 @@ export default function OrganizationWorkspace() {
       {selected && ["owner", "admin"].includes(selected.role) && <section className="seller-offers" aria-busy={controlPlaneLoading}>
         <div className="section-heading"><div><h3>Subscription & access</h3><p className="muted">Read-only billing lifecycle and plan entitlements</p></div></div>
         {controlPlaneError && <div className="notice" role="alert"><strong>Control-plane data unavailable</strong><span>{controlPlaneError}</span></div>}
-        {controlPlaneLoading ? <div className="empty-state" role="status">Loading subscription and audit records…</div> : <>
+        {controlPlaneLoading || controlPlaneOrganizationId !== selected.id ? <div className="empty-state" role="status">Loading subscription and audit records…</div> : <>
           <div className="seller-grid">
             <article className="seller-form"><small>Current subscription</small>
               {subscription ? <><h3>{subscription.plan_name}</h3><span className="status-pill">{subscription.status.replaceAll("_", " ")}</span>
