@@ -507,3 +507,18 @@ A separate P1 application/API finding is now tracked in [issue #44](https://gith
 This is recorded separately from [issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38), which tracks the custom `Idempotency-Key` CORS preflight rejection. The application owner must confirm the intended refund status API contract, implement the authorized status route or correct the frontend contract, and independently resolve the POST CORS failure. Agent 4 did not modify runtime code or weaken the acceptance assertions.
 
 **Current release gate remains NO-GO.** The 22-pass / 5-fail / 1-skip browser evidence is not acceptable for merge or launch. No real provider payment/refund or ledger reversal is claimed.
+
+
+## Superseding source review and truthful coverage checkpoint — 2026-12-05
+
+This section supersedes the earlier provisional interpretation in the 2026-12-03 “Follow-up API contract finding” section above. Source inspection on current `main` confirms:
+
+- `Backend/config/urls.py` and `Backend/commerce/urls.py` register `orders/<uuid:order_id>/refunds/`; `OrderRefundRequestView` implements both GET and POST.
+- GET returns `404 {"detail":"No refund request exists."}` when the order has no refund request. `Frontend/src/api.ts` explicitly maps that exact response to `null`, consistent with the initial empty refund form.
+- Therefore the GET 404 alone is **not** evidence of a missing route or a separate P1. The earlier issue #44 assertion is not established by that response; keep #44 pending owner confirmation and a real POST/state-transition verification after CORS is fixed. The transport failure remains consistent with open P1 #38.
+
+The QA strategy and E2E README now explicitly separate target coverage from automated evidence. In particular, the seeded seller/buyer and order records are shared inside each fresh disposable CI database; only selected registration/tenant journeys create unique users. The paid-order refund/download journey mutates a shared fixture and is skipped in mobile Chromium. That skip is not a pass, and mobile refund/download coverage is absent. The full target coverage matrix must not be presented as already automated.
+
+Current dependency reproducibility gap remains: Frontend and E2E package lockfiles are not committed; CI uses `npm install`, not `npm ci`. No unreviewed lockfile was fabricated.
+
+Current release decision remains **NO-GO**: P1 #38 is open, exact-head browser and quality runs must complete, the QA branch remains diverged from main, and external provider/storage/malware/staging/production recovery/accessibility/security/accounting evidence remains outstanding. Agent 4 has changed only QA-owned files and has not modified application runtime or other agents' branches.
