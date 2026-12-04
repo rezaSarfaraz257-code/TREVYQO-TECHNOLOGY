@@ -3,6 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 
 const sellerEmail = process.env.E2E_SELLER_EMAIL ?? "seller.e2e@example.test";
 const sellerPassword = process.env.E2E_SELLER_PASSWORD ?? "TrevYqo-E2E-Seller-Password-91!";
+const mobileSellerEmail = process.env.E2E_MOBILE_SELLER_EMAIL ?? "seller.mobile.e2e@example.test";
+const mobileSellerPassword = process.env.E2E_MOBILE_SELLER_PASSWORD ?? "TrevYqo-E2E-Mobile-Seller-Password-91!";
 const buyerEmail = process.env.E2E_BUYER_EMAIL ?? "buyer.e2e@example.test";
 const buyerPassword = process.env.E2E_BUYER_PASSWORD ?? "TrevYqo-E2E-Buyer-Password-91!";
 const mobileBuyerEmail = process.env.E2E_MOBILE_BUYER_EMAIL ?? "buyer.mobile.e2e@example.test";
@@ -263,8 +265,10 @@ test("buyer can request refund and download an authorized digital asset", async 
   await outsiderContext.close();
 });
 
-test("seller can manage received orders and submit a product draft for review", async ({ page }) => {
-  await signIn(page, sellerEmail, sellerPassword);
+test("seller can manage received orders and submit a product draft for review", async ({ page }, testInfo) => {
+  const isMobileProject = testInfo.project.name === "mobile-chromium";
+  const pendingOrderTitle = isMobileProject ? "E2E Pending Order Mobile" : "E2E Pending Order";
+  await signIn(page, isMobileProject ? mobileSellerEmail : sellerEmail, isMobileProject ? mobileSellerPassword : sellerPassword);
   await page.getByRole("button", { name: "Seller studio", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Seller studio" })).toBeVisible();
 
@@ -284,7 +288,7 @@ test("seller can manage received orders and submit a product draft for review", 
   expect(subscription.events.results.some((event: { event_type: string }) => event.event_type === "subscription.activated")).toBe(true);
 
   await expect(page.getByText("Orders received")).toBeVisible();
-  await expect(page.getByText("E2E Pending Order", { exact: false })).toBeVisible();
+  await expect(page.getByText(pendingOrderTitle, { exact: false })).toBeVisible();
 
   const title = `Browser-created product ${crypto.randomUUID().slice(0, 6)}`;
   await page.getByLabel("Title", { exact: true }).fill(title);
