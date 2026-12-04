@@ -98,7 +98,6 @@ export default function App() {
   const [ordersLoading, setOrdersLoading] = useState(() => Boolean(getProviderReturnStatus()));
   const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
   const [assetErrorsByOrder, setAssetErrorsByOrder] = useState<Record<string, string>>({});
-  const [assetLoadingByOrder, setAssetLoadingByOrder] = useState<Record<string, boolean>>({});
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
   const [sellerListingsLoading, setSellerListingsLoading] = useState(false);
   const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
@@ -342,10 +341,6 @@ export default function App() {
     if (pendingOrders.length === 0) {
       return () => { active = false; controller.abort(); };
     }
-    setAssetLoadingByOrder((current) => ({
-      ...current,
-      ...Object.fromEntries(pendingOrders.map((order) => [order.id, true])),
-    }));
     void Promise.all(pendingOrders.map(async (order) => {
       try {
         return { orderId: order.id, assets: await getOrderAssets(order.id, controller.signal), error: null as string | null };
@@ -373,23 +368,10 @@ export default function App() {
         });
         return next;
       });
-    }).finally(() => {
-      if (active && !controller.signal.aborted) {
-        setAssetLoadingByOrder((current) => {
-          const next = { ...current };
-          pendingOrders.forEach((order) => { next[order.id] = false; });
-          return next;
-        });
-      }
-    });
+    }));
     return () => {
       active = false;
       controller.abort();
-      setAssetLoadingByOrder((current) => {
-        const next = { ...current };
-        pendingOrders.forEach((order) => { next[order.id] = false; });
-        return next;
-      });
     };
   }, [view, orders, assetsByOrder, assetErrorsByOrder]);
 
@@ -502,7 +484,6 @@ export default function App() {
     setPaymentAttempt(null);
     setAssetsByOrder({});
     setAssetErrorsByOrder({});
-    setAssetLoadingByOrder({});
     setSellerAssets({});
     setSellerListings([]);
     setPaymentAttemptsByOrder({});
@@ -682,11 +663,11 @@ export default function App() {
 
       {view === "library" && (
         <section className="workspace-page" aria-busy={ordersLoading}>
-          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); setAssetErrorsByOrder({}); setAssetLoadingByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
+          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); setAssetErrorsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
           <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
           {ordersLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your library…</div> : orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
             <div><span className="eyebrow">PURCHASED PRODUCT</span><h3>{order.item_title}</h3><span className="muted">Order {order.id.slice(0, 8)} · {formatPrice(order.total_minor_units, order.currency)}</span></div>
-            <div className="asset-list">{assetLoadingByOrder[order.id] ? <span className="muted" role="status">Loading available files…</span> : assetErrorsByOrder[order.id] ? <div className="notice" role="alert"><strong>Unable to load files</strong><span>{assetErrorsByOrder[order.id]} Use Refresh files to retry.</span></div> : (assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No files are available for this purchase yet. Check again after seller upload and security scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
+            <div className="asset-list">{assetErrorsByOrder[order.id] ? <div className="notice" role="alert"><strong>Unable to load files</strong><span>{assetErrorsByOrder[order.id]} Use Refresh files to retry.</span></div> : assetsByOrder[order.id] === undefined ? <span className="muted" role="status">Loading available files…</span> : (assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No files are available for this purchase yet. Check again after seller upload and security scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
           </article>)}</div>}
         </section>
       )}
