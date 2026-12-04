@@ -549,3 +549,35 @@ The exact-head workflow set has completed. This is a QA-branch verification, not
 - External HesabPay sandbox, private R2/S3 access denial, deployed ClamAV/EICAR flow, staging deployment, production backup/restore with measured RPO/RTO, independent security review, manual keyboard acceptance, ledger reconciliation and accounting approval remain unverified/blocked.
 
 **Decision: NO-GO.** Do not merge PR #35 or declare production readiness. The next valid QA gate is a safely synchronized temporary candidate containing current agent heads, followed by exact-candidate Quality/Security/QA-operations and complete browser runs. Any unresolved or skipped critical journey remains a blocker.
+
+
+## Integrated candidate verification — 2026-12-05 (latest in-progress HEAD `6c0120eba6d86e94eef307bf6f1617db3b321bd7`)
+
+Temporary integration branch: `completion/agent-4-integrated-candidate-20261205`. Verification PR: [#53](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/53) (temporary, non-mergeable release vehicle; do not merge without a separate GO decision). The branch is based on current `main` SHA `32657029bf8790e2d331c9aa89168aea435eace9` and integrates the current Agent 1/2/3/4 candidate heads using temporary PRs #48–#51. No source agent branch was rewritten.
+
+### Exact candidate checks
+
+For the prior integrated candidate HEAD `58bbbee74769ab6ea7e755b2afe661c8f5706742`:
+- Quality [run 47417270450](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417270450): **PASS**. Backend suite: 237 tests, 0 failures, 10 skips. PostgreSQL 16 suite: 237 tests, 0 failures, 0 skips. Frontend typecheck, lint and production build: PASS.
+- Security [run 47417270389](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417270389): **PASS**. Python dependency audit, JavaScript high/critical audit, Gitleaks and Bandit passed.
+- QA operations [run 47417270499](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417270499): **PASS**. Backup/restore script safety and production database fail-closed tests passed. This is not a production restore drill.
+- Browser [run 47417270391](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417270391): **FAIL, 27 passed / 1 failed / 0 skipped**. CORS preflight passed; desktop and mobile refund POSTs both returned HTTP 201 with `status=requested`, `provider_refund_executed=false`, and no browser request failures. The sole failure was the mobile seller test sharing the desktop seller/order fixture; the missing mobile order was a QA fixture-isolation defect, not an application response failure.
+
+### QA-only correction and current exact-head runs
+
+To remove cross-project test data races, the E2E seed now creates an independent mobile seller, buyer, listing, pending order and paid/refund order fixture. The mobile refund/download and seller journeys no longer share mutable seeded records with desktop Chromium. No application runtime file was changed.
+
+Current integrated candidate HEAD: `6c0120eba6d86e94eef307bf6f1617db3b321bd7`.
+- Quality [run 47417761602](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417761602): frontend typecheck/lint/build **PASS**; backend suite and PostgreSQL 16 integration suite are still running at report time.
+- Security [run 47417761505](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417761505): **PASS** on exact HEAD.
+- QA operations [run 47417761504](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417761504): pending at report time.
+- Browser [run 47417761511](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47417761511): in progress at report time; migrations and isolated fixture seeding passed, production frontend build passed, Chromium installation was still running. No E2E pass is claimed for this HEAD yet.
+
+### Remaining blockers and decision
+
+- P1 issue [#38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) remains OPEN until the CORS fix is merged into `main` and the browser result is accepted on the final release commit. The integrated candidate already demonstrated allowed `Idempotency-Key` preflight and successful refund POST (201), but this is not yet production-main evidence.
+- Frontend and E2E lockfiles are still absent; workflows use `npm install`, not committed-lockfile `npm ci`. Dependency resolution is therefore not fully reproducible.
+- External acceptance remains BLOCKED/NOT VERIFIED: HesabPay merchant/sandbox credentials, callbacks and provider transaction/refund reconciliation; deployed private R2/S3 bucket and anonymous/unauthorized access denial; deployed ClamAV worker with fresh definitions and live EICAR quarantine; Render staging/deployment evidence; production backup/restore and measured RPO/RTO; monitoring/incident drill; independent security review; manual keyboard accessibility acceptance; financial ledger reconciliation and accounting approval.
+- The CI backup/restore script safety workflow uses stub tools and is not proof of a production recovery. No production restore, real provider transaction or live refund has been performed. Ledger fixtures in E2E are synthetic and explicitly not HesabPay sandbox evidence.
+
+**Decision: NO-GO / PRE-LAUNCH.** Do not merge PR #35 or temporary integration PR #53. Wait for exact-current-head Quality/QA/E2E completion, resolve the committed lockfile/`npm ci` gap, merge the backend fix through its owner, rerun acceptance on the resulting main-based release candidate, and obtain every external production acceptance item above.
