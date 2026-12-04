@@ -120,7 +120,7 @@ class RefundStatusApiContractTests(TestCase):
             reviewed_at=timezone.now() if reviewed else None,
         )
 
-    def create_balanced_reversal(self, execution, order, payment):
+    def create_balanced_reversal(self, execution, order, payment, *, include_credit=True):
         clearing = LedgerAccount.objects.create(
             account_type=LedgerAccount.AccountType.PROVIDER_CLEARING,
             currency="AFN",
@@ -169,12 +169,13 @@ class RefundStatusApiContractTests(TestCase):
             side=LedgerReversalEntry.Side.DEBIT,
             amount_minor_units=2500,
         )
-        LedgerReversalEntry.objects.create(
-            journal=reversal,
-            account=clearing,
-            side=LedgerReversalEntry.Side.CREDIT,
-            amount_minor_units=2500,
-        )
+        if include_credit:
+            LedgerReversalEntry.objects.create(
+                journal=reversal,
+                account=clearing,
+                side=LedgerReversalEntry.Side.CREDIT,
+                amount_minor_units=2500,
+            )
         return reversal
 
     def test_absent_refund_is_an_intentional_documented_404(self):
@@ -260,8 +261,7 @@ class RefundStatusApiContractTests(TestCase):
             amount_minor_units=2500,
             currency="AFN",
         )
-        reversal = self.create_balanced_reversal(execution, order, payment)
-        reversal.entries.filter(side=LedgerReversalEntry.Side.CREDIT).delete()
+        self.create_balanced_reversal(execution, order, payment, include_credit=False)
 
         response = self.client.get(f"/api/v1/orders/{order.id}/refunds/")
         self.assertEqual(response.status_code, 200)
