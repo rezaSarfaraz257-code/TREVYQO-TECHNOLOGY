@@ -31,7 +31,7 @@ CI supplies an ephemeral PostgreSQL service, backend environment, and Playwright
 - Public marketplace renders the seeded published product and opens its detail.
 - Buyer registration, purchase initiation, missing HesabPay credential failure, and unpaid order history.
 - Browser return query claiming payment success does not alter the server-side unpaid order.
-- Buyer refund request state against a synthetic, balanced test ledger fixture.
+- Buyer refund request state against a synthetic, balanced test ledger fixture (Chromium project only; the mobile project skips this mutating shared-fixture journey).
 - Authorized buyer download of a ready private asset and 404 denial for an unrelated buyer.
 - Seller login, received-order visibility, product draft creation, and submission for moderation.
 - Organization creation, workspace creation, and cross-tenant membership IDOR denial.
@@ -42,6 +42,7 @@ CI supplies an ephemeral PostgreSQL service, backend environment, and Playwright
 - The seeded paid order and balanced ledger are synthetic fixtures in a disposable database. They are not a real HesabPay payment, provider webhook, settlement, or refund.
 - The browser purchase test intentionally runs without merchant credentials and verifies the safe failure path. Real HesabPay sandbox payment/refund remains an external acceptance item.
 - Seller listing submission is moderation submission, not administrator publication.
+- The refund/download browser journey is skipped on mobile Chromium because it mutates the shared seeded paid-order fixture; mobile refund/download is not covered or passed.
 - ClamAV/EICAR, production R2/S3, live Render behavior, and production backup retention/RPO/RTO are not proven by this suite.
 
 Playwright retains traces, screenshots, video and HTML/JUnit reports on failure. Do not place real credentials, personal data, tokens or payment information in test fixtures or artifacts.
