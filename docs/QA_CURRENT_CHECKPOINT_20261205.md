@@ -237,3 +237,23 @@ Successful browser journeys included public marketplace listing/detail, seller d
 - Safe next step: Backend owner must complete the review and land the CORS fix on main; then Agent 4 may synchronize its own QA branch without force-pushing or rewriting concurrent work and rerun the full browser suite against that exact integrated SHA.
 
 **Decision: NO-GO.** The failing browser gate, unresolved P1, divergent branch history and outstanding external evidence (real HesabPay sandbox payment/refund/webhook, private object-storage authorization, ClamAV/EICAR quarantine, measured production restore RPO/RTO, staging/rollback, independent penetration/accessibility review and accounting approval) prohibit production acceptance. No production credentials or real financial transactions were used.
+
+
+## Current-main integration recheck — 2026-12-05 (main `a17def1da840f5629b4952ab06b960708263ad19`)
+
+This entry supersedes stale main-head and blocker snapshots above.
+
+- Current Agent 4 PR #35 head before this checkpoint: `69cc0da373ff391fa9450e2fb3c7f7c1951c6367`.
+- Current `main` head: `a17def1da840f5629b4952ab06b960708263ad19`, commit `fix(backend): resolve CORS and refund API release blockers (#47)`.
+- The 13 commits added to `main` since the PR's merge base touch 21 paths. A path-level comparison against the 13 Agent 4 PR paths shows **zero exact-path overlaps**. The main-side changes include Backend CORS/refund implementation and tests, frontend presentation changes, and operational documentation. Agent 4 must not copy or reimplement those application-owned changes.
+- PR #35 is still OPEN, Draft, and unmerged. Its head is 104 commits ahead and 13 behind current `main`; the histories are diverged. No force push, blind rebase, or manual merge-tree construction was performed. This connector session does not expose a safe conflict-resolving local Git worktree, so branch synchronization is not claimed.
+- Issues #38 and #44 still show OPEN in issue metadata. The current main commit includes the CORS and refund API changes associated with PR #47, but issue closure/owner acceptance must be confirmed separately; do not silently mark them resolved.
+- On the pre-current-main Agent 4 head, the PR-event Browser E2E run passed 28/28, and Quality, Security, and QA Operations workflows passed. Those results are not fresh evidence for the current `main` merge candidate. The branch-only push browser run failed 6 tests because its isolated snapshot lacked the application integration fixes now present on `main`.
+
+### Next exact-head acceptance
+
+This documentation-only checkpoint is intentionally being committed on the Agent 4 branch to trigger the PR workflow again. GitHub's `pull_request` event should test the synthetic merge candidate against the current base branch. Do not interpret the previous 28/28 browser result as covering `a17def1`; inspect the new exact-head PR-event Browser E2E, Quality, Security, and QA Operations results before changing the gate.
+
+### Decision
+
+**NO-GO / keep PR #35 Draft.** Even if the refreshed PR-event CI is green, merge approval still requires safe synchronization of the diverged branch and the missing external evidence: live HesabPay sandbox payment and signed webhook/replay, private R2/S3 authorization and ClamAV/EICAR fail-closed proof, production-sourced PostgreSQL restore with ledger validation and measured RPO/RTO, verified staging deployment/rollback, independent security review, accounting/reconciliation approval, manual keyboard/mobile accessibility evidence, confirmed branch protection/required checks, and reviewed deterministic npm lockfiles. No application runtime files, `main`, or another agent's branch were modified by this checkpoint.
