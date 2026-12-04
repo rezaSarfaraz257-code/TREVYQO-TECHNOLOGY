@@ -688,3 +688,14 @@ The six failures are the same three application-contract failures in both Chromi
 The new mobile fixture isolation itself worked: the mobile buyer authenticated, loaded its own paid order, and reached the refund flow. The independent desktop/mobile buyer/order/attempt/ledger fixtures no longer cause a shared-state skip. Do not weaken or skip these assertions to obtain a green suite. Application owners must add `idempotency-key` to the CORS allow-header configuration, preserve the existing default headers, add/retain an OPTIONS regression test, and then rerun the exact-head browser suite.
 
 **Release gate: NO-GO.** Although Quality, Security and QA operations passed on this exact head, browser acceptance is blocked. The external production gates listed above remain open. PR [#35](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/pull/35) remains Draft/open/unmerged; no changes were made to `main`, other agents' branches, or application runtime files.
+
+
+### Correction and seller-fixture alignment — 2026-12-05
+
+A later PR-event browser run was available for the same tested code HEAD `bcd1ebad1b0fc880fedb827f6fc7bcb480223749`: [run 47420338555](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420338555). It completed **27 passed, 1 failed, 0 skipped**. This supersedes the earlier push-event run 47420327527 for the PR acceptance assessment. The earlier push run used a different execution context and reported CORS/checkout/refund failures; it must not be represented as the definitive PR-event result.
+
+The PR-event run proves that the order/payment/refund CORS preflights pass, checkout reaches the expected safe missing-HesabPay-credentials response, and refund request/download journey passes in both desktop and mobile projects. The sole remaining failure is the mobile seller journey: the test expected `E2E Pending Order`, while the seller UI correctly renders the seeded listing title `E2E Acceptance Product` for the awaiting-payment order. The fixture's `Order.item_title` is not the seller card's displayed label; the assertion was testing the wrong presentation contract, not a missing seller order.
+
+Agent 4 corrected only the QA-owned assertion in `e2e/tests/critical-journeys.spec.ts` to assert the actual seller-visible listing title. Fix commit: `b92993f776ce954a15990ab14df186265ada650a`. This is a test expectation correction, not a runtime change and not a weakening/skip. A new browser run on this exact corrected head is required before acceptance.
+
+The six-failure push run [47420327527](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47420327527) remains retained as separate push-event evidence only. Do not conflate it with PR run 47420338555. Current release gate remains **NO-GO pending exact corrected-head browser rerun** and the independent external production gates above.
