@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -42,6 +43,9 @@ jobs:
         working-directory: Frontend
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -49,6 +53,13 @@ jobs:
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Audit dependency tree (high and critical vulnerabilities fail)
         run: npm audit --audit-level=high
+      - name: Publish registry-resolved lockfile for owner validation
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-4-generated-frontend-lockfile
+          path: Frontend/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
 
   secret-scan:
     name: Git history secret scan
@@ -57,7 +68,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Scan repository history for exposed secrets
         uses: gitleaks/gitleaks-action@v2
         env:
@@ -69,6 +82,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
