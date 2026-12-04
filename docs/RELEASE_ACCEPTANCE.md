@@ -522,3 +522,30 @@ The QA strategy and E2E README now explicitly separate target coverage from auto
 Current dependency reproducibility gap remains: Frontend and E2E package lockfiles are not committed; CI uses `npm install`, not `npm ci`. No unreviewed lockfile was fabricated.
 
 Current release decision remains **NO-GO**: P1 #38 is open, exact-head browser and quality runs must complete, the QA branch remains diverged from main, and external provider/storage/malware/staging/production recovery/accessibility/security/accounting evidence remains outstanding. Agent 4 has changed only QA-owned files and has not modified application runtime or other agents' branches.
+
+
+## Latest exact-head release-gate run — 2026-12-05 (Agent 4 branch HEAD `f3a87c6e1cfffeac8d66604cffbffa55726c84ce`)
+
+The exact-head workflow set has completed. This is a QA-branch verification, not an integrated release-candidate result.
+
+- Quality: PASS — [run 47415990539](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990539). Backend tests/Django checks, PostgreSQL 16 migrations/integration, and frontend typecheck/lint/build jobs passed. The frontend job currently uses `npm install`, not `npm ci`; package lockfiles are absent, so dependency resolution is not yet fully reproducible.
+- Security: PASS — [run 47415990445](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990445). Python and JavaScript dependency audits, Gitleaks and high-severity Bandit completed successfully.
+- QA operations: PASS — [run 47415990336](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990336). This is CI script/safety validation, not proof of production backup recovery or measured RPO/RTO.
+- Browser E2E: FAIL — [run 47415990377](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990377), **22 passed, 5 failed, 1 skipped**. [Playwright artifact 15885282104](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415990377/artifacts/15885282104).
+
+### Exact browser failure evidence
+
+- Both desktop and mobile Chromium CORS probes received HTTP 200 for OPTIONS and allowed POST, but the response's `Access-Control-Allow-Headers` was only `accept, authorization, content-type, user-agent, x-csrftoken, x-requested-with`; it omitted `idempotency-key`. This is a reproduced P1 browser integration blocker (#38), not a server availability failure.
+- Desktop and mobile checkout failed with browser alert `Failed to fetch` instead of reaching the expected fail-closed response for missing HesabPay merchant credentials.
+- Desktop paid-order refund/download journey failed; no successful browser refund acceptance is established.
+- One case was skipped and remains unaccepted; skipped is not pass.
+
+### Ownership, synchronization and decision
+
+- Agent 4 changed only QA-owned paths. Backend CORS/refund fixes remain with Agent 1; frontend contract fixes remain with Agent 2; infrastructure acceptance remains with Agent 3.
+- The QA branch currently compares as 82 commits ahead and 11 behind `main` (merge base `8a395db39f94d5a371b5166c3110457c32394c54`). The 11 behind commits are newer application/agent changes; no blind rebase, force-push or runtime edit is authorized.
+- PR #47's latest head is `31a6ed619adc37fba1cfad82679e614125dc2c7b`; this browser run tested Agent 4 HEAD `f3a87c6e1cfffeac8d66604cffbffa55726c84ce`, so it does **not** validate the backend fix or the combined Agent 1/2/3/4 candidate.
+- PR #45 and #46 remain Draft. PR #47 remains open and unmerged. PR #35 remains Draft.
+- External HesabPay sandbox, private R2/S3 access denial, deployed ClamAV/EICAR flow, staging deployment, production backup/restore with measured RPO/RTO, independent security review, manual keyboard acceptance, ledger reconciliation and accounting approval remain unverified/blocked.
+
+**Decision: NO-GO.** Do not merge PR #35 or declare production readiness. The next valid QA gate is a safely synchronized temporary candidate containing current agent heads, followed by exact-candidate Quality/Security/QA-operations and complete browser runs. Any unresolved or skipped critical journey remains a blocker.
