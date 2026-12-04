@@ -304,8 +304,8 @@ export function startPayment(orderId: string, idempotencyKey: string) {
   });
 }
 
-export function getOrderAssets(orderId: string) {
-  return request<DigitalAsset[]>(`/orders/${orderId}/assets/`);
+export function getOrderAssets(orderId: string, signal?: AbortSignal) {
+  return request<DigitalAsset[]>(`/orders/${orderId}/assets/`, { signal });
 }
 
 export async function downloadAsset(orderId: string, assetId: string, filename: string) {
