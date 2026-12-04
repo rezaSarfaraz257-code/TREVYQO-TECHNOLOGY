@@ -68,19 +68,32 @@ test("browser CORS preflight permits Idempotency-Key for authenticated order mut
       vary: headers.vary ?? null,
     });
   }
+  // Aggregate every endpoint's result before asserting. A failure on the first
+  // path must not hide whether payment and refund preflights are also broken.
+  const preflightFailures: string[] = [];
+  for (const preflight of preflights) {
+    const allowedHeaders = (preflight.allowHeaders ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((header) => header.trim());
+    if (preflight.status !== 200) {
+      preflightFailures.push(`Unexpected OPTIONS status for ${preflight.path}: ${JSON.stringify(preflight)}`);
+    }
+    if (preflight.allowOrigin !== origin) {
+      preflightFailures.push(`CORS origin rejected for ${preflight.path}: ${JSON.stringify(preflight)}`);
+    }
+    if (!allowedHeaders.includes("idempotency-key")) {
+      preflightFailures.push(`CORS did not allow Idempotency-Key for ${preflight.path}: ${JSON.stringify(preflight)}`);
+    }
+    if (!(preflight.allowMethods ?? "").toUpperCase().includes("POST")) {
+      preflightFailures.push(`CORS did not allow POST for ${preflight.path}: ${JSON.stringify(preflight)}`);
+    }
+  }
   await testInfo.attach("idempotency-key-cors-preflights.json", {
-    body: Buffer.from(JSON.stringify(preflights, null, 2)),
+    body: Buffer.from(JSON.stringify({ preflights, failures: preflightFailures }, null, 2)),
     contentType: "application/json",
   });
-  for (const preflight of preflights) {
-    expect(preflight.status, `Unexpected OPTIONS status for ${preflight.path}: ${JSON.stringify(preflight)}`).toBe(200);
-    expect(preflight.allowOrigin, `CORS origin rejected for ${preflight.path}: ${JSON.stringify(preflight)}`).toBe(origin);
-    expect(
-      (preflight.allowHeaders ?? "").toLowerCase().split(",").map((header) => header.trim()),
-      `CORS did not allow Idempotency-Key for ${preflight.path}: ${JSON.stringify(preflight)}`,
-    ).toContain("idempotency-key");
-    expect((preflight.allowMethods ?? "").toUpperCase()).toContain("POST");
-  }
+  expect(preflightFailures, "One or more order/payment/refund CORS preflights failed").toEqual([]);
 
   const result = await page.evaluate(async () => {
     try {
