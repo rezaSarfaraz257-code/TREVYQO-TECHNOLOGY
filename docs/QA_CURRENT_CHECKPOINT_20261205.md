@@ -97,3 +97,34 @@ Thus “no Quality run” was not true for the inspected head. This does not cer
 | Integrated release candidate | NOT RUN — branch is 71 ahead / 11 behind main and other agent PRs remain separate |
 
 **Final decision: NO-GO.** The next valid acceptance attempt requires the application owner to fix #38, confirm #44's no-refund contract, safely integrate the agent PRs on a temporary candidate, run all required checks on that exact candidate SHA, and attach the missing external operational/provider/governance evidence.
+
+## Superseding live recheck — 2026-12-05 (exact PR head `4e40172e2b8625bd2c5c3e5fba15448f6c35707a`)
+
+This section supersedes the earlier branch SHA, ahead/behind count, PR mergeability, and pending-run snapshot above. The PR metadata and compare endpoint were queried again after the previous checkpoint.
+
+- PR #35 remains OPEN and Draft, with GitHub reporting `mergeable=true` at this query. This flag is not a release approval and does not erase the behind-main divergence.
+- Exact PR head: `4e40172e2b8625bd2c5c3e5fba15448f6c35707a`.
+- Exact main head observed: `e50acf7bf535b40cfdd3722243a407432247bd45`.
+- Compare: 74 commits ahead, 11 behind; status `diverged`. No blind rebase, force-push, merge, or edits to other agents' branches were performed.
+- PR changed-file audit now lists 13 files, all QA-owned: Agent 4 workflows, QA/release docs, `e2e/**`, and `scripts/qa/**`. No Backend or Frontend runtime files are in the PR diff.
+
+### Exact-head CI snapshot
+
+Runs queried for the exact head above:
+
+- Quality [47412978763](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412978763): frontend typecheck/lint/build job **PASS**. Backend test job and PostgreSQL 16 migration/integration job were still **IN_PROGRESS** at the latest job poll; no overall Quality pass is claimed.
+- Browser E2E [47412978583](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412978583): **IN_PROGRESS**; production frontend build completed and Chromium installation was in progress. No E2E pass/fail count is claimed yet.
+- Security [47412978656](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412978656): **PASS** — JavaScript dependency audit, Python dependency audit, Gitleaks history scan, and Bandit high-severity scan all succeeded.
+- QA operations [47412978520](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47412978520): **PASS** — backup/restore script safety and production database fail-closed tests succeeded. These are QA script checks, not evidence of production restore/RPO/RTO.
+
+### Corrected refund finding
+
+The source review confirms the refunds URL is registered, its view supports GET and POST, GET returns `404 {"detail":"No refund request exists."}` when no request exists, and the frontend explicitly maps that exact response to `null`. This is consistent with the initial no-refund state and does not by itself prove a missing GET route. Issue [#44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44) remains open pending application-owner confirmation and a successful browser POST/state-transition test after #38 is fixed. Do not treat the GET 404 alone as a proven P1 missing-route defect.
+
+### Current gate
+
+- #38 remains OPEN/P1; the previously captured preflight still omits `idempotency-key` and blocks browser checkout/refund mutations.
+- The browser suite has prior exact-code evidence of 22 passed, 5 failed, 1 skipped; the new exact-head run is still running and has no result yet.
+- External HesabPay sandbox, private object storage, ClamAV/EICAR, production restore with measured RPO/RTO, staging/rollback, independent security/accessibility review, and accounting approval remain unverified.
+
+**Decision remains NO-GO.** PR #35 stays Draft and unmerged. Do not merge based on the mergeable flag or green non-browser jobs while a P1 browser blocker and mandatory external evidence remain unresolved.
