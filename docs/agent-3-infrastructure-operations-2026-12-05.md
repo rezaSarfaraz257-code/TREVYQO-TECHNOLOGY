@@ -35,7 +35,7 @@ Required Render configuration to record:
 
 - `scripts/qa/backup_postgres_encrypted.sh` and `scripts/qa/restore_postgres_isolated.sh` exist.
 - `docs/qa/POSTGRES_BACKUP_RESTORE.md` explicitly states that these are guarded operator utilities, not a managed backup service. They do not schedule backups, configure retention, replicate off-host, or prove PITR.
-- The backup utility streams pg_dump through age and publishes an encrypted artifact plus SHA-256 sidecar after the pipeline succeeds. It does not perform a decryption/pg_restore validation on the backup host; the restore utility verifies the checksum and runs age decryption piped to pg_restore --list before creating the isolated target. It then streams decryption into a single-transaction restore.
+- The backup utility streams pg_dump through age and publishes an encrypted artifact plus SHA-256 sidecar after the pipeline succeeds. It does not perform decryption/pg_restore validation at backup time; the restore utility verifies the checksum and runs age decryption piped to `pg_restore --list` before creating the isolated target, then streams decryption into a single-transaction restore.
 - The accompanying Python tests use stub executables; they are not a live PostgreSQL backup or restore.
 
 ### Acceptance status
@@ -59,8 +59,9 @@ Owner/operator must:
 
 - README documents the R2-compatible S3 configuration contract and says buyer downloads must be authorized through Django.
 - Phase 10 describes a non-destructive launch-readiness S3 write/read/delete probe.
-- `docs/SECURE_DELIVERY.md` still describes the older private local-filesystem adapter and says production needs a durable private volume or S3 adapter. It also documents a disabled storage mode returning 503 when no durable private backend is configured.
-- These documents are not proof of a provisioned R2 bucket or an actual storage round trip.
+- `Backend/commerce/storage.py` implements a private adapter with local filesystem for development, S3-compatible object storage, and a disabled fail-closed mode. Production settings default to `disabled` and reject the filesystem backend; S3 requires a bucket and either a region or HTTPS endpoint. The adapter disables public URL generation and the README documents buyer delivery through Django authorization.
+- `django-storages[s3]` is pinned in `Backend/requirements.txt`; this establishes implementation support, not a provisioned R2 bucket, provider policy, or actual storage round trip.
+- `docs/SECURE_DELIVERY.md` and `docs/OPERATIONS_RUNBOOK.md` now describe the implemented adapter and R2-specific runtime settings. The R2 endpoint, region `auto`, path-style setting, encryption-header compatibility flag, and backend-only credentials are documented; they are not evidence that those values are configured in a live service.
 
 ### Acceptance status
 
