@@ -562,3 +562,23 @@ Temporary release candidate branch: `completion/agent-4-integrated-candidate-202
 - The assembled candidate was exposed as Draft PR #52 targeting `main` solely to request the main-targeted required workflows. PR #52 is a verification vehicle only and must not be merged without a separate GO decision.
 
 The four source PRs were integrated using GitHub's normal merge operation after mergeability became true. No source agent branch was force-pushed or rewritten. Exact-candidate CI and browser acceptance are pending; results from source branches are not substituted for integrated-candidate evidence.
+
+
+## Agent 4 final CI evidence update — 2026-12-05
+
+Latest integrated candidate tested: `c843dc36368948d23932b121ee7415369fcfee0e`.
+
+- Quality [47418346707](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346707): PASS. Backend 237 tests, 0 failures, 10 SQLite-only skips; PostgreSQL 16 237 tests, 0 failures, 0 skips. Frontend typecheck, lint and production build PASS.
+- Browser [47418346764](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346764): PASS, 28/28 passed, 0 failed, 0 skipped. Production frontend build, disposable PostgreSQL 16 migrations/seed, query profile and Chromium + axe run completed. Evidence artifact [15884188400](https://api.github.com/repos/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/artifacts/15884188400), SHA-256 `2e1edc5256e97e2ef7c9904dad5cd87eb6d936605fa6e5afe354bb3799fc467`, expires 2026-12-18.
+- Security [47418346834](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346834): PASS, 4/4 jobs (pip-audit, npm high/critical audit, Gitleaks, Bandit).
+- QA operations [47418346743](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47418346743): PASS; 12 script-safety tests and 8 production-DB fail-closed tests. Backup safety job uses stubs, not a live production restore.
+- [Issue #38](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/38) CLOSED after owner PR #47 merged; integrated browser run now passes CORS preflight and checkout/refund browser writes using `Idempotency-Key`. [Issue #44](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/issues/44) CLOSED / NOT PLANNED because the no-refund-request GET 404 is intentional; browser refund journey passes.
+
+### Remaining blockers — NO-GO
+
+- `Frontend/package-lock.json` and `e2e/package-lock.json` are absent; quality/E2E use `npm install`, and security generates a temporary lockfile. Deterministic committed-lockfile `npm ci` requirement is not met. Frontend/dependency owner must supply these files.
+- Current main is `a17def1da840f5629b4952ab06b960708263ad19`; candidate base is `32657029bf8790e2d331c9aa89168aea435eace9`. Re-synchronize the candidate with current main and rerun exact-head checks before release.
+- GitHub reports main `protected=false` and no required status checks; repository administrator must enforce required checks.
+- No verified HesabPay sandbox payment/webhook/refund and ledger reconciliation; no deployed private R2/S3 policy proof or live ClamAV/EICAR test; no production-sourced PostgreSQL restore, key custody, or measured RPO/RTO; no staging deployment, rollback/incident drill, independent security review, manual keyboard review, financial reconciliation or accounting approval.
+
+**Final release decision: NO-GO / PRE-LAUNCH.** Do not merge temporary PR #53. CI success is candidate automation evidence only; it does not satisfy the external production gates above. No live payment/refund, production restore, or staging deployment is claimed.
