@@ -18,6 +18,18 @@ function messageOf(error: unknown) {
 
 function refundStatusDescription(refund: RefundRequest) {
   if (refund.provider_refund_executed) return "The provider refund was executed and confirmed.";
+  if (refund.execution_status === "succeeded") {
+    return "The provider reports success, but the confirmation flag is inconsistent. Do not treat this order as refunded; contact support.";
+  }
+  if (refund.execution_status === "executing") {
+    return "The approved refund is being processed by the payment provider. It is not confirmed until provider success is verified.";
+  }
+  if (refund.execution_status === "unknown") {
+    return "The provider outcome is unknown and requires reconciliation. Do not assume the money has been returned.";
+  }
+  if (refund.execution_status === "rejected") {
+    return "The payment provider rejected the refund execution. No refund is confirmed.";
+  }
   if (refund.status === "requested") return "Your request is awaiting staff review. No money has been returned.";
   if (refund.status === "approved") return "Your request was approved for provider processing. Approval alone does not confirm that money has been returned.";
   return refund.review_note || "Your refund request was rejected.";
@@ -45,6 +57,22 @@ function getProviderReturnStatus() {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("trevyqo-theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("trevyqo-theme", theme);
+    } catch {
+      // The selected theme still applies for this session when storage is unavailable.
+    }
+  }, [theme]);
   const [providerReturnStatus] = useState<string | null>(() => getProviderReturnStatus());
   const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -59,6 +87,8 @@ export default function App() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const checkoutInFlightRef = useRef(new Set<number>());
+  const checkoutAttemptsRef = useRef<Record<number, { orderKey: string; paymentKey: string; order?: Order }>>({});
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(() => getProviderReturnStatus()
     ? { kind: "info", message: "The payment provider redirected back to TREVYQO. This browser return is not proof of payment; refresh your order status while the signed server webhook is verified." }
@@ -67,6 +97,7 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(() => Boolean(getProviderReturnStatus()));
   const [assetsByOrder, setAssetsByOrder] = useState<Record<string, DigitalAsset[]>>({});
+  const [assetErrorsByOrder, setAssetErrorsByOrder] = useState<Record<string, string>>({});
   const [sellerListings, setSellerListings] = useState<Listing[]>([]);
   const [sellerListingsLoading, setSellerListingsLoading] = useState(false);
   const [sellerAssets, setSellerAssets] = useState<Record<number, DigitalAsset[]>>({});
@@ -178,6 +209,12 @@ export default function App() {
       setRefundReasons({});
       refundRequestsInFlightRef.current.clear();
       refundLoadedRef.current.clear();
+    } catch (reason) {
+      // Preserve the last successfully loaded orders and make refresh failures visible.
+      // This prevents unhandled rejections from manual refresh and checkout follow-up paths.
+      if (generation === sessionGenerationRef.current) {
+        setNotice({ kind: "error", message: `Unable to refresh orders: ${messageOf(reason)}` });
+      }
     } finally {
       if (generation === sessionGenerationRef.current) setOrdersLoading(false);
     }
@@ -294,20 +331,49 @@ export default function App() {
   useEffect(() => {
     if (view !== "library") return;
     let active = true;
-    const paidOrders = orders.filter((order) => order.status === "paid" || order.status === "fulfilled");
-    paidOrders.forEach((order) => {
-      if (order.item_kind === "digital_product" && !assetsByOrder[order.id]) {
-        void getOrderAssets(order.id)
-          .then((assets) => {
-            if (active) setAssetsByOrder((current) => ({ ...current, [order.id]: assets }));
-          })
-          .catch(() => {
-            if (active) setAssetsByOrder((current) => ({ ...current, [order.id]: [] }));
-          });
+    const controller = new AbortController();
+    const pendingOrders = orders.filter((order) =>
+      (order.status === "paid" || order.status === "fulfilled") &&
+      order.item_kind === "digital_product" &&
+      !assetsByOrder[order.id] &&
+      !assetErrorsByOrder[order.id]
+    );
+    if (pendingOrders.length === 0) {
+      return () => { active = false; controller.abort(); };
+    }
+    void Promise.all(pendingOrders.map(async (order) => {
+      try {
+        return { orderId: order.id, assets: await getOrderAssets(order.id, controller.signal), error: null as string | null };
+      } catch (reason) {
+        return {
+          orderId: order.id,
+          assets: null,
+          error: controller.signal.aborted ? null : messageOf(reason),
+        };
       }
+    })).then((results) => {
+      if (!active || controller.signal.aborted) return;
+      setAssetsByOrder((current) => {
+        const next = { ...current };
+        results.forEach((result) => {
+          if (result.assets !== null) next[result.orderId] = result.assets;
+        });
+        return next;
+      });
+      setAssetErrorsByOrder((current) => {
+        const next = { ...current };
+        results.forEach((result) => {
+          if (result.error) next[result.orderId] = result.error;
+          else delete next[result.orderId];
+        });
+        return next;
+      });
     });
-    return () => { active = false; };
-  }, [view, orders, assetsByOrder]);
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [view, orders, assetsByOrder, assetErrorsByOrder]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -360,20 +426,33 @@ export default function App() {
       setNotice({ kind: "info", message: "Sign in or create an account before placing an order." });
       return;
     }
+    if (checkoutInFlightRef.current.has(listing.id)) return;
+    checkoutInFlightRef.current.add(listing.id);
     setBusy(true);
     setNotice(null);
     try {
-      const order = await createOrder(listing.id, makeIdempotencyKey());
+      const checkout = checkoutAttemptsRef.current[listing.id] ?? {
+        orderKey: makeIdempotencyKey(),
+        paymentKey: makeIdempotencyKey(),
+      };
+      checkoutAttemptsRef.current[listing.id] = checkout;
+      const order = checkout.order ?? await createOrder(listing.id, checkout.orderKey);
+      // Retain the created order and both idempotency keys if a later network
+      // request fails. A retry resumes this checkout instead of creating a
+      // second order or payment attempt.
+      checkoutAttemptsRef.current[listing.id] = { ...checkout, order };
       if (order.status !== "awaiting_payment") {
+        delete checkoutAttemptsRef.current[listing.id];
         setNotice({ kind: "info", message: `Order ${order.id} already exists with status: ${order.status}.` });
         await refreshOrders();
         setOrdersLoading(true);
         setView("orders");
         return;
       }
-      const attempt = await startPayment(order.id, makeIdempotencyKey());
+      const attempt = await startPayment(order.id, checkout.paymentKey);
       setPaymentAttempt(attempt);
       if (attempt.checkout_url && attempt.status === "pending") {
+        delete checkoutAttemptsRef.current[listing.id];
         setNotice({ kind: "info", message: "Payment session created. Complete payment on the official HesabPay checkout page; this site will not mark an order paid from a browser redirect." });
         window.location.assign(attempt.checkout_url);
       } else {
@@ -384,6 +463,7 @@ export default function App() {
     } catch (reason) {
       setNotice({ kind: "error", message: messageOf(reason) });
     } finally {
+      checkoutInFlightRef.current.delete(listing.id);
       setBusy(false);
     }
   }
@@ -396,11 +476,14 @@ export default function App() {
 
   function signOut() {
     sessionGenerationRef.current += 1;
+    checkoutInFlightRef.current.clear();
+    checkoutAttemptsRef.current = {};
     clearSession();
     setUser(null);
     setOrders([]);
     setPaymentAttempt(null);
     setAssetsByOrder({});
+    setAssetErrorsByOrder({});
     setSellerAssets({});
     setSellerListings([]);
     setPaymentAttemptsByOrder({});
@@ -419,7 +502,7 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={theme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
@@ -432,6 +515,16 @@ export default function App() {
           {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => { setSellerListingsLoading(true); setView("seller"); }}>Seller studio</button>}
           {user && <button className={view === "organizations" ? "nav-link active" : "nav-link"} aria-current={view === "organizations" ? "page" : undefined} onClick={() => setView("organizations")}>Organizations</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
+          <button
+            className="theme-toggle"
+            type="button"
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            aria-pressed={theme === "light"}
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span>
+          </button>
         </div>
       </nav>
 
@@ -570,11 +663,11 @@ export default function App() {
 
       {view === "library" && (
         <section className="workspace-page" aria-busy={ordersLoading}>
-          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
+          <div className="section-heading"><div><p className="eyebrow">SECURE DIGITAL DELIVERY</p><h2>My library</h2></div><button className="secondary-button" onClick={() => { setAssetsByOrder({}); setAssetErrorsByOrder({}); void refreshOrders(); }}>Refresh files</button></div>
           <p className="panel-copy">Only paid or fulfilled purchases appear here. Files remain private and download access is checked by the server on every request.</p>
           {ordersLoading ? <div className="empty-state" role="status" aria-live="polite">Loading your library…</div> : orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").length === 0 ? <div className="empty-state">Your purchased digital products will appear here after verified payment.</div> : <div className="library-list">{orders.filter((order) => (order.status === "paid" || order.status === "fulfilled") && order.item_kind === "digital_product").map((order) => <article className="library-card" key={order.id}>
             <div><span className="eyebrow">PURCHASED PRODUCT</span><h3>{order.item_title}</h3><span className="muted">Order {order.id.slice(0, 8)} · {formatPrice(order.total_minor_units, order.currency)}</span></div>
-            <div className="asset-list">{(assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No scanned files are available yet. Refresh after seller upload and malware scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
+            <div className="asset-list">{assetErrorsByOrder[order.id] ? <div className="notice" role="alert"><strong>Unable to load files</strong><span>{assetErrorsByOrder[order.id]} Use Refresh files to retry.</span></div> : assetsByOrder[order.id] === undefined ? <span className="muted" role="status">Loading available files…</span> : (assetsByOrder[order.id] ?? []).length === 0 ? <span className="muted">No files are available for this purchase yet. Check again after seller upload and security scanning.</span> : (assetsByOrder[order.id] ?? []).map((asset) => <div className="asset-row" key={asset.id}><span>{asset.original_filename}<small>{(asset.size_bytes / 1024 / 1024).toFixed(2)} MB · SHA-256 verified</small></span><button className="secondary-button" disabled={asset.scan_status !== "ready"} onClick={() => void downloadAsset(order.id, asset.id, asset.original_filename).catch((reason: unknown) => setNotice({ kind: "error", message: messageOf(reason) }))}>Download</button></div>)}</div>
           </article>)}</div>}
         </section>
       )}
@@ -626,6 +719,8 @@ function SellerStudio({
   const [ordersBusy, setOrdersBusy] = useState(true);
   const [ledgerSummary, setLedgerSummary] = useState<SellerLedgerSummary | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [assetErrors, setAssetErrors] = useState<Record<number, string>>({});
+  const [assetLoading, setAssetLoading] = useState<Record<number, boolean>>({});
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
 
   const refreshLedger = useCallback(async () => {
@@ -682,12 +777,19 @@ function SellerStudio({
     listings.filter((listing) => listing.kind === "digital_product")
       .forEach((listing) => {
         if (!assets[listing.id]) {
+          setAssetLoading((current) => ({ ...current, [listing.id]: true }));
           void getListingAssets(listing.id)
             .then((result) => {
-              if (active) setAssets((current) => ({ ...current, [listing.id]: result }));
+              if (active) {
+                setAssets((current) => ({ ...current, [listing.id]: result }));
+                setAssetErrors((current) => { const next = { ...current }; delete next[listing.id]; return next; });
+              }
             })
-            .catch(() => {
-              if (active) setAssets((current) => ({ ...current, [listing.id]: [] }));
+            .catch((reason: unknown) => {
+              if (active) setAssetErrors((current) => ({ ...current, [listing.id]: messageOf(reason) }));
+            })
+            .finally(() => {
+              if (active) setAssetLoading((current) => ({ ...current, [listing.id]: false }));
             });
         }
       });
@@ -731,6 +833,7 @@ function SellerStudio({
     try {
       const asset = await uploadListingAsset(listingId, file);
       setAssets((current) => ({ ...current, [listingId]: [...(current[listingId] ?? []), asset] }));
+      setAssetErrors((current) => { const next = { ...current }; delete next[listingId]; return next; });
       onNotice({ kind: "success", message: "File uploaded to private quarantine. It is not downloadable until the malware scan succeeds." });
     } catch (reason) { onNotice({ kind: "error", message: messageOf(reason) }); }
     finally { setBusy(false); }
@@ -738,13 +841,17 @@ function SellerStudio({
 
   async function refreshAssets(listingId: number) {
     setBusy(true);
+    setAssetLoading((current) => ({ ...current, [listingId]: true }));
     try {
       const currentAssets = await getListingAssets(listingId);
       setAssets((current) => ({ ...current, [listingId]: currentAssets }));
+      setAssetErrors((current) => { const next = { ...current }; delete next[listingId]; return next; });
       onNotice({ kind: "info", message: "File scan statuses have been refreshed from the server." });
     } catch (reason) {
-      onNotice({ kind: "error", message: messageOf(reason) });
+      setAssetErrors((current) => ({ ...current, [listingId]: messageOf(reason) }));
+      onNotice({ kind: "error", message: `Unable to refresh private assets: ${messageOf(reason)}` });
     } finally {
+      setAssetLoading((current) => ({ ...current, [listingId]: false }));
       setBusy(false);
     }
   }
@@ -856,7 +963,9 @@ function SellerStudio({
             <span className="asset-status">{asset.original_filename}<small>{asset.scan_status.replaceAll("_", " ")}</small></span>
             {(listing.status === "draft" || listing.status === "rejected") && <button className="text-button" type="button" disabled={busy} onClick={() => void removeFile(listing.id, asset.id)}>Remove</button>}
           </div>)}
-          {(assets[listing.id] ?? []).length === 0 && <span className="muted">No active private assets attached.</span>}
+          {assetLoading[listing.id] && <span className="muted" role="status" aria-live="polite">Loading private assets…</span>}
+          {assetErrors[listing.id] && <div className="notice" role="alert"><strong>Private assets could not be loaded</strong><span>{assetErrors[listing.id]}</span></div>}
+          {!assetLoading[listing.id] && !assetErrors[listing.id] && (assets[listing.id] ?? []).length === 0 && <span className="muted">No active private assets attached.</span>}
         </div>}
         {(listing.status === "draft" || listing.status === "rejected") && <div className="seller-offer-actions">
           <button className="secondary-button" disabled={busy} onClick={() => setEditingListing(listing)}>Edit draft</button>
