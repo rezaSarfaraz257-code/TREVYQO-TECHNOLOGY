@@ -206,3 +206,34 @@ This section supersedes the previous pending browser-run snapshot. It records th
 - External HesabPay sandbox payment/refund evidence, private storage access controls, ClamAV/EICAR quarantine, production restore with measured RPO/RTO, staging/rollback, independent security/accessibility review and accounting approval remain absent.
 
 **Decision: NO-GO.** Green quality, security and operations checks do not override the failing browser acceptance suite, unresolved P1, branch divergence or missing external production evidence. PR #35 remains Draft and unmerged.
+
+
+## Superseding browser evidence — 2026-12-05 (Agent 4 head 9f3d4e98e8571f6e0f6a3b3d648097c7d362a9b1)
+
+The exact-head browser workflow has now completed. Its uploaded Playwright evidence was downloaded and the JUnit report plus per-test failure contexts were inspected; this replaces the earlier pending status for this head.
+
+- Browser E2E push run [47415235535](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415235535): **FAIL** — 22 passed, 5 failed, 1 skipped. Artifact: [15885485502](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415235535/artifacts/15885485502).
+- Browser E2E pull-request run [47415248984](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415248984): **FAIL** on the same PR head.
+- Quality [47415248900](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415248900): **PASS** — backend tests/Django checks, PostgreSQL migration/integration tests, and frontend typecheck/lint/build all completed successfully.
+- Security push run [47415235460](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415235460): **PASS** — all four jobs succeeded.
+- Security PR run [47415248785](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415248785): **PASS** — all four jobs succeeded.
+- QA operations [47415249026](https://github.com/rezaSarfaraz257-code/TREVYQO-TECHNOLOGY/actions/runs/47415249026): **PASS** — both jobs succeeded.
+
+### Exact browser failures from JUnit and attached diagnostics
+
+The Playwright JUnit report records 28 tests across desktop Chromium, mobile Chromium and the public-app suite: 22 passed, 5 failed, 1 skipped.
+
+1. **CORS — desktop and mobile (2 failures):** all three OPTIONS endpoints returned HTTP 200 and allowed origin/methods, but Access-Control-Allow-Headers omitted idempotency-key for order creation, payment initiation and refund submission. The improved aggregate assertion captured all three endpoint failures in each browser project.
+2. **Checkout — desktop and mobile (2 failures):** after buyer registration, checkout returned browser Failed to fetch instead of reaching the expected application-level fail-closed response for missing HesabPay merchant credentials. This is consistent with the rejected Idempotency-Key preflight; the safe missing-credentials branch is not yet browser-verified.
+3. **Refund submission — desktop only (1 failure):** browser diagnostics captured POST /api/v1/orders/{id}/refunds/ with net::ERR_FAILED, no HTTP response, no response body and no completed refund preflight. The refund UI therefore did not transition to the requested state. This is consistent with the same CORS issue, not evidence that the refund route is missing. Mobile skips this mutating shared-fixture test intentionally; it is not mobile coverage.
+
+Successful browser journeys included public marketplace listing/detail, seller draft submission/moderation, tenant/workspace isolation checks, payment-return fail-closed behavior, axe checks, mobile overflow checks, security headers and a diagnostic-only API/navigation baseline. The measured seven-sample health API median was 47 ms and p95 was 52 ms in this disposable CI run; these are not production SLOs or load-test results.
+
+### Integration dependency and release decision
+
+- Backend PR #47 remains OPEN and unmerged; latest observed head: 62dde462628d2da14d936f1d55e63c0a5f773091. Its five changed paths remain Backend/commerce-owned plus docs/COMMERCE.md; Agent 4 did not edit them.
+- Issue #38 remains OPEN/P1.
+- PR #35 remains OPEN and Draft. The Agent 4 branch remains 81 commits ahead / 11 behind main and is diverged. No merge or rebase was attempted.
+- Safe next step: Backend owner must complete the review and land the CORS fix on main; then Agent 4 may synchronize its own QA branch without force-pushing or rewriting concurrent work and rerun the full browser suite against that exact integrated SHA.
+
+**Decision: NO-GO.** The failing browser gate, unresolved P1, divergent branch history and outstanding external evidence (real HesabPay sandbox payment/refund/webhook, private object-storage authorization, ClamAV/EICAR quarantine, measured production restore RPO/RTO, staging/rollback, independent penetration/accessibility review and accounting approval) prohibit production acceptance. No production credentials or real financial transactions were used.
