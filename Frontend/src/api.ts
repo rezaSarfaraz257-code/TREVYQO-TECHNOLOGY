@@ -392,7 +392,7 @@ export interface RefundRequest {
   reviewed_at: string | null;
   review_note: string;
   provider_refund_executed: boolean;
-  execution_status: string | null;
+  execution_status: "executing" | "succeeded" | "rejected" | "unknown" | null;
   provider_refund_transaction_id: string | null;
 }
 

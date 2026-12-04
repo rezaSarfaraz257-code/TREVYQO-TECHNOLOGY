@@ -18,6 +18,18 @@ function messageOf(error: unknown) {
 
 function refundStatusDescription(refund: RefundRequest) {
   if (refund.provider_refund_executed) return "The provider refund was executed and confirmed.";
+  if (refund.execution_status === "succeeded") {
+    return "The provider reports success, but the confirmation flag is inconsistent. Do not treat this order as refunded; contact support.";
+  }
+  if (refund.execution_status === "executing") {
+    return "The approved refund is being processed by the payment provider. It is not confirmed until provider success is verified.";
+  }
+  if (refund.execution_status === "unknown") {
+    return "The provider outcome is unknown and requires reconciliation. Do not assume the money has been returned.";
+  }
+  if (refund.execution_status === "rejected") {
+    return "The payment provider rejected the refund execution. No refund is confirmed.";
+  }
   if (refund.status === "requested") return "Your request is awaiting staff review. No money has been returned.";
   if (refund.status === "approved") return "Your request was approved for provider processing. Approval alone does not confirm that money has been returned.";
   return refund.review_note || "Your refund request was rejected.";
@@ -45,6 +57,22 @@ function getProviderReturnStatus() {
 }
 
 export default function App() {
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return window.localStorage.getItem("trevyqo-theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("trevyqo-theme", theme);
+    } catch {
+      // The selected theme still applies for this session when storage is unavailable.
+    }
+  }, [theme]);
   const [providerReturnStatus] = useState<string | null>(() => getProviderReturnStatus());
   const [view, setView] = useState<View>(() => getProviderReturnStatus() ? "orders" : "marketplace");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -178,6 +206,12 @@ export default function App() {
       setRefundReasons({});
       refundRequestsInFlightRef.current.clear();
       refundLoadedRef.current.clear();
+    } catch (reason) {
+      // Preserve the last successfully loaded orders and make refresh failures visible.
+      // This prevents unhandled rejections from manual refresh and checkout follow-up paths.
+      if (generation === sessionGenerationRef.current) {
+        setNotice({ kind: "error", message: `Unable to refresh orders: ${messageOf(reason)}` });
+      }
     } finally {
       if (generation === sessionGenerationRef.current) setOrdersLoading(false);
     }
@@ -419,7 +453,7 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
+    <div className="shell" data-theme={theme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
       <nav className="nav" aria-label="Main navigation">
         <a className="brand" href="/" onClick={(event) => { event.preventDefault(); setView("marketplace"); setSelectedListing(null); }} aria-label="TREVYQO home">
@@ -432,6 +466,16 @@ export default function App() {
           {user && <button className={view === "seller" ? "nav-link active" : "nav-link"} aria-current={view === "seller" ? "page" : undefined} onClick={() => { setSellerListingsLoading(true); setView("seller"); }}>Seller studio</button>}
           {user && <button className={view === "organizations" ? "nav-link active" : "nav-link"} aria-current={view === "organizations" ? "page" : undefined} onClick={() => setView("organizations")}>Organizations</button>}
           {user ? <button className="nav-auth" onClick={signOut}>Sign out</button> : <button className="nav-auth" onClick={() => setView("auth")}>Sign in</button>}
+          <button
+            className="theme-toggle"
+            type="button"
+            onClick={() => setTheme((current) => current === "dark" ? "light" : "dark")}
+            aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            aria-pressed={theme === "light"}
+            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☼" : "◐"}</span>
+          </button>
         </div>
       </nav>
 
