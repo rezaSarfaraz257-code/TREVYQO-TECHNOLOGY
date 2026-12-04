@@ -35,7 +35,7 @@ Required Render configuration to record:
 
 - `scripts/qa/backup_postgres_encrypted.sh` and `scripts/qa/restore_postgres_isolated.sh` exist.
 - `docs/qa/POSTGRES_BACKUP_RESTORE.md` explicitly states that these are guarded operator utilities, not a managed backup service. They do not schedule backups, configure retention, replicate off-host, or prove PITR.
-- The documented design encrypts a custom-format dump with age as a stream, validates the encrypted archive, writes a SHA-256 sidecar, and requires an explicit isolated non-production restore target with host allow-list and no-overwrite safeguards.
+- The backup utility streams pg_dump through age and publishes an encrypted artifact plus SHA-256 sidecar after the pipeline succeeds. It does not perform a decryption/pg_restore validation on the backup host; the restore utility verifies the checksum and runs age decryption piped to pg_restore --list before creating the isolated target. It then streams decryption into a single-transaction restore.
 - The accompanying Python tests use stub executables; they are not a live PostgreSQL backup or restore.
 
 ### Acceptance status
@@ -81,9 +81,10 @@ Do not set the R2 gate PASS based on environment-variable presence or a local/mo
 ### Repository evidence
 
 - Secure Delivery and Operations Runbook describe a separate bounded scheduled scanner using `python manage.py scan_digital_assets --limit 100`, stale scan lease recovery and fail-closed handling.
-- The Phase 10 note says readiness pings ClamAV daemon and explicitly says that ping does not prove malware detection.
-- The Operations Runbook currently states that launch readiness also detects a temporary EICAR signature. This conflicts with the Phase 10 description. Treat the EICAR behavior as **unverified until the exact command implementation and isolated run output are inspected**; do not rely on the more optimistic wording.
-- No production worker, freshclam update schedule, signature freshness timestamp, clamd health result, or EICAR run artifact was available.
+- Inspection of Backend/commerce/management/commands/check_launch_readiness.py confirms the readiness command pings clamd and, when available, invokes the configured scanner against a temporary local EICAR test-signature file. The fixture is not uploaded to object storage and is removed in a finally block. The implementation treats only scanner exit code 1 as EICAR detection; other outcomes fail the gate.
+- Backend/commerce/test_phase10_readiness.py contains unit tests for the EICAR invocation and exit-code interpretation, using a mocked subprocess. The Phase 10 documentation previously omitted this EICAR behavior; this branch corrects that documentation. The unit test is not live scanner evidence.
+- Inspection of scan_digital_assets.py confirms a maximum batch limit of 1000 (default 100), per-asset database row-lock claiming, reclaim of scanning leases older than 15 minutes, SHA-256 verification before scanning, a configurable scanner timeout, and fail-closed handling of scanner/storage errors. Per-asset claims reduce duplicate processing, but deployment still needs an external scheduler single-flight/overlap policy and stale-queue monitoring.
+- No production worker, freshclam update schedule, signature freshness timestamp, clamd health result, or live EICAR run artifact was available.
 
 ### Acceptance status
 
@@ -106,7 +107,7 @@ Required owner action:
 
 ## Open pull requests and coordination
 
-At inspection time the open PR search returned:
+At initial inspection the open PR search returned:
 - PR #42 — Agent 2 frontend experience.
 - PR #41 — Agent 2 frontend refresh resilience.
 - PR #35 — Agent 4 production acceptance / E2E / security and recovery gates; its latest recorded browser acceptance in the PR description is failing and remains NO-GO.
@@ -129,4 +130,4 @@ No existing open Agent 3 infrastructure-release PR was present. This branch is c
 
 ## Final decision
 
-**NO-GO. This audit does not claim production deployment, R2, ClamAV/EICAR, managed backup, restore, RPO/RTO, or HesabPay acceptance.** No infrastructure secrets were accessed, added, or disclosed. No application-owned files were modified. Reassess each gate only after the named owner supplies real, timestamped evidence from the actual provider/runtime.
+**NO-GO. This audit does not claim production deployment, R2, a deployed ClamAV worker, live EICAR detection, managed backup, restore, RPO/RTO, or HesabPay acceptance.** No infrastructure secrets were accessed, added, or disclosed. No application-owned files were modified. Reassess each gate only after the named owner supplies real, timestamped evidence from the actual provider/runtime.
