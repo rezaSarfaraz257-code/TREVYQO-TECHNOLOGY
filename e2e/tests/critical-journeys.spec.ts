@@ -283,7 +283,7 @@ test("seller can manage received orders and submit a product draft for review", 
   expect(subscription.events.results.some((event: { event_type: string }) => event.event_type === "subscription.activated")).toBe(true);
 
   await expect(page.getByText("Orders received")).toBeVisible();
-  await expect(page.getByText("E2E Acceptance Product", { exact: false })).toBeVisible();
+  await expect(page.getByText("E2E Acceptance Product", { exact: false }).first()).toBeVisible();
 
   const title = `Browser-created product ${crypto.randomUUID().slice(0, 6)}`;
   await page.getByLabel("Title", { exact: true }).fill(title);
