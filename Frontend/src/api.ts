@@ -99,10 +99,14 @@ function readToken(key: string): string | null {
       volatileTokens.set(key, stored);
       return stored;
     }
+    // Storage is available and explicitly has no credential: do not resurrect
+    // a stale in-memory token that may have been cleared by another tab.
+    volatileTokens.delete(key);
+    return null;
   } catch {
-    // Fall back to the in-memory session for this tab.
+    // Fall back to the in-memory session only when storage itself is unavailable.
+    return volatileTokens.get(key) ?? null;
   }
-  return volatileTokens.get(key) ?? null;
 }
 
 function writeToken(key: string, value: string) {
